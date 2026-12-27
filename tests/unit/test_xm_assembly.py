@@ -266,7 +266,7 @@ class NoIntent:
         self.way: EntryWay | None = None
 
     def __call__(self, way: EntryWay) -> NoIntent:
-        self.way = way
+        self.way, self.risk_settings = way, way.risk
         return self
 
     def take(self) -> Intake:

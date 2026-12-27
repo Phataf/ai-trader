@@ -21,7 +21,7 @@ from tests.unit.test_exit_alerts import FIRST, Watch, told
 from tests.unit.test_runtime_xm_exits import entry_of
 from tests.unit.test_xm_exit_write_refused import A_MINUTE, RefusingBook, book, everything, nothing, world
 from tests.unit.test_xm_recovery_fake_broker import ENOUGH, PASS, Program, Terminal, World
-from traderia.control.exit_book import ExitDone
+from traderia.control.exit_book import ExitDone, ExitOpened
 from traderia.control_service.base_outage import LIMIT
 from traderia.control_service.exit_alerts import DueSince, WaitCause
 from traderia.control_service.exit_recovery import ExitRecovery
@@ -79,10 +79,10 @@ def test_every_close_behind_a_refused_write_is_named_until_its_position_is_gone(
     assert lines(logs, "cleared") == lines(logs, "overdue") and len(lines(logs, "cleared")) == len(tickets)
 
 
-def test_a_close_behind_a_refused_end_is_named_and_the_long_cut_rule_does_not_count_it(
+def test_a_close_behind_a_refused_end_is_named_and_the_long_cut_rule_counts_it(
     world: World, book: RefusingBook
 ) -> None:
-    """L'écriture refusée est la fin d'une autre fermeture : personne n'attendait la base, pour cette règle."""
+    """L'écriture refusée est la fin d'une autre fermeture : c'est quand même la base qui retient celle-ci."""
     first, program = world.hold(), Program(world)
     assert program.until(lambda: world.closes() == {first: 1})
     book.refuses = everything
@@ -92,7 +92,7 @@ def test_a_close_behind_a_refused_end_is_named_and_the_long_cut_rule_does_not_co
         assert program.run(A_MINUTE + int(LIMIT.total_seconds()) // PASS)
     assert second in tickets_of(lines(logs, "overdue")) and world.closes() == {first: 1}
     assert {log["cause"] for log in logs if log["event"] == "exit_alert.overdue"} == {"BASE_DOWN"}
-    assert "base_outage.limit_reached" not in {log["event"] for log in logs}
+    assert "base_outage.limit_reached" in {log["event"] for log in logs}
     book.refuses = nothing
     assert program.run(ENOUGH)
     assert world.closes() == {first: 1, second: 1} and world.held() == frozenset()
@@ -191,7 +191,7 @@ def test_once_the_base_accepts_again_a_close_nobody_can_judge_waits_without_blam
 # --- l'alerte seule
 
 
-def test_a_decision_put_off_is_named_once_and_is_no_cause_for_the_long_cut_rule() -> None:
+def test_a_decision_put_off_is_named_once_and_waits_for_the_base_only_while_it_refuses() -> None:
     watch = Watch()
     with capture_logs() as logs:
         for _ in range(2):
@@ -199,7 +199,9 @@ def test_a_decision_put_off_is_named_once_and_is_no_cause_for_the_long_cut_rule(
             watch.wait(60)
         watch.alerts.look([FIRST], put_off=[ASIDE])
     assert [(log["position_ticket"], log["cause"]) for log in told(logs, "overdue")] == [(7, "OTHER"), (8, "OTHER")]
-    assert watch.alerts.why_waiting == {FIRST: WaitCause.OTHER}
+    assert watch.alerts.why_waiting == {FIRST: WaitCause.OTHER, ASIDE: WaitCause.OTHER}
+    watch.unconfirmed = [ExitOpened(account_ref=A, position_ticket=9, reason=MISSING, at=NOW)]
+    assert watch.alerts.why_waiting == {FIRST: WaitCause.OTHER, ASIDE: WaitCause.BASE_DOWN}
 
 
 @pytest.mark.parametrize("aside_first", [True, False], ids=["partie-avant-l-examen", "partie-apres"])

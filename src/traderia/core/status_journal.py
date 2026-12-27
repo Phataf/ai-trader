@@ -68,6 +68,10 @@ class VerifiedStatus:
     status: ValidationStatus | None
     change_id: UUID | None
     anomalies: tuple[StatusAnomaly, ...] = ()
+    entry_block: tuple[str, ...] = ()
+    """Raisons de refuser toute nouvelle entrée alors que le journal est intègre : une preuve de l'admission est
+    tombée (ADR 0036, amendement 1, § 4). Les sorties n'en dépendent jamais. ``verify_status_journal`` ne lit aucune
+    preuve et le laisse vide : son appelant le remplit."""
 
     @property
     def critical(self) -> bool:

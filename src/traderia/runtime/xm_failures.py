@@ -12,13 +12,16 @@ reconnaissent ici, et nulle part ailleurs :
 la suite : l'étape échoue, et chaque sortie s'essaie quand même. Une sortie que cette lenteur retient se compte à part
 (``base_outage``). Sans cette différence, une requête lente qui ne sert qu'aux entrées ferait fermer le compte entier.
 
+**Une base qui répond et refuse** laisse son nom à l'étape (``base_refused``) : si rien ne peut alors se décider ni
+s'essayer, le passage compte dans la règle des longues coupures.
+
 **Le quota partagé vit en base** : son refus ne dit rien du terminal, l'appel n'a pas eu lieu. S'il vient d'une base
 perdue, c'est elle qui est nommée ; sinon l'étape échoue, sans plus.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from typing import Final
 
 from sqlalchemy.exc import DBAPIError, InterfaceError, SQLAlchemyError
@@ -67,6 +70,15 @@ class XmFailures:
         """``lease_taken`` : la base a déjà dit qu'un autre programme tient le bail ; se lit sans elle."""
         self._ref = account_ref
         self._lease_taken = lease_taken
+        self._refused: set[str] = set()  # étapes de ce passage que la base a refusées, ou trop fait attendre
+
+    def begin(self) -> None:
+        """À la première étape de chaque passage."""
+        self._refused.clear()
+
+    def base_refused(self, steps: Collection[str]) -> bool:
+        """La base a répondu à ce passage, et refusé l'une de ces étapes de ``done``."""
+        return not self._refused.isdisjoint(steps)
 
     def interruption(self, error: Exception) -> Exception | None:
         """L'exception que la boucle attend ; ``None`` : l'échec ne regarde que l'étape."""
@@ -103,6 +115,8 @@ class XmFailures:
             return run()
         except KNOWN as error:
             self.raise_if_interrupted(error)
+            if _any_is(tuple(_chain(error)), (SQLAlchemyError, *_QUOTAS)):
+                self._refused.add(what)
             _log.error("xm_steps.failed", account_ref=self._ref, what=what, error_type=type(error).__name__)
             return False
 

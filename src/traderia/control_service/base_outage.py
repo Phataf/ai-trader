@@ -5,7 +5,8 @@ gardien s'il est qualifié. Après 15 minutes, le service pose l'arrêt d'urgenc
 
 **Ce qui compte.** Deux durées, jugées séparément :
 
-- la **coupure** : la base ne répond pas ;
+- la **coupure** : la base ne répond pas ; ou elle répond, mais aucune fermeture ne peut être ni décidée, ni essayée
+  (``refused``). Ce passage-là compte comme un passage sans base ;
 - chaque **fermeture due** que la base a empêchée de partir, coupée ou trop lente pour l'écrire. Elle compte dès son
   premier essai manqué, que la base réponde ailleurs ou non, et jusqu'à ce qu'elle soit écrite ou que sa position soit
   prouvée fermée. Mise de côté entre deux essais, elle compte encore. Un marché fermé ou un doute sur la position ne la
@@ -107,10 +108,9 @@ class BaseOutage:
 
     def lost(self, *, account_proven: bool) -> None:
         """Un passage sans base."""
-        now, closed = self._monotonic(), self._market_closed()
+        closed = self._market_closed()
         if account_proven:
-            for lasting in (self._cut, *self._slow.values()):  # une fermeture trop lente à écrire attend aussi
-                lasting.failed(now, counts=not closed)
+            self._failed(closed=closed)
         if self._alerts.due("lasting"):
             _log.critical(
                 "base_outage.lasting",
@@ -123,8 +123,22 @@ class BaseOutage:
         if account_proven and not closed:
             self._judge()
 
+    def refused(self) -> None:
+        """Un passage où la base répond, bail et compte déjà prouvés depuis le lancement, et où aucune fermeture n'a pu
+        être décidée ou essayée. Les fermetures qui attendent ont leur propre alerte : aucune ligne de plus ici."""
+        closed = self._market_closed()
+        self._failed(closed=closed)
+        if not closed:
+            self._judge()
+
+    def _failed(self, *, closed: bool) -> None:
+        now = self._monotonic()
+        for lasting in (self._cut, *self._slow.values()):  # une fermeture trop lente à écrire attend aussi
+            lasting.failed(now, counts=not closed)
+
     def exits_waiting(self, causes: Mapping[DueSince, WaitCause]) -> None:
-        """Un passage où la base répond. ``causes`` : ``ExitAlerts.why_waiting``, lues après ``look``."""
+        """Un passage où la base répond. ``causes`` : ``ExitAlerts.why_waiting``, lues après ``look`` ; une cause
+        « base » n'y vaut que pour une fermeture essayée à ce passage."""
         now, closed = self._monotonic(), self._market_closed()
         unwritten = {key: cause for key, cause in causes.items() if cause is not WaitCause.PREVIOUS_UNSETTLED}
         self._slow = {key: lasting for key, lasting in self._slow.items() if key in unwritten}

@@ -60,26 +60,39 @@ def _open(reason: str) -> Settlement:
 
 
 def settle_stop_move(
-    command: ManagementCommand, positions: Iterable[BrokerPosition], numbers: frozenset[int] = frozenset()
+    command: ManagementCommand,
+    positions: Iterable[BrokerPosition],
+    numbers: frozenset[int] = frozenset(),
+    *,
+    identifier: int | None = None,
 ) -> Settlement:
-    """``positions`` : toutes les positions du compte, lues après l'envoi. La position se reconnaît à ses deux numéros ;
-    ``numbers`` ajoute ceux que l'on connaît en plus du ticket de la commande (``position_numbers``)."""
+    """``positions`` : toutes les positions du compte, lues après l'envoi. ``numbers`` : ceux que l'on connaît en plus
+    du ticket de la commande : tous ceux que la base note pour elle (``position_numbers``). ``identifier`` : celui de la
+    position de la commande, noté avec elle ; lui seul compte alors. **Celui qui l'appellera doit le donner.** Sans lui,
+    rien n'est prouvé dès qu'une autre position a pu porter ce numéro : seule compte celle dont le ticket de la commande
+    est l'identifiant, et tant que la base ne note aucun autre numéro pour ce ticket. Une paire notée ne dit pas à
+    laquelle des deux positions la commande était destinée."""
     if command.action is not ManagementAction.MOVE_STOP or command.new_stop_loss is None:
         raise ValueError("cette lecture n'établit que l'issue d'un MOVE_STOP")
     known = numbers if command.position_ticket is None else numbers | {command.position_ticket}
-    found = matching(known, positions)
+    found = matching(known, positions, identifier)
     if not found:  # une seule lecture : la liste peut être vide avant la synchronisation (H-XM-POSITIONS-SYNC)
         return _open("position absente d'une seule lecture : une seconde, à 10 s au moins, est nécessaire")
     position, *others = found
     if others or position.symbol != command.symbol or position.side is not command.position_side:
         return _open("la lecture contredit la commande (plusieurs positions, symbole ou côté)")
+    if identifier is None and known != {position.identifier}:
+        return _open("identifiant non noté, et plusieurs positions ont pu porter ce numéro")
     if position.stop_loss is None:
         return _open("position sans stop")
     if position.stop_loss == command.new_stop_loss:
         return _proven(CommandStatus.SENT, "stop constaté au niveau demandé")
-    if (position.stop_loss > command.new_stop_loss) is (position.side is Side.BUY):
-        return _open("stop déjà plus serré que demandé : une demande en retard pourrait encore l'élargir")
-    return _open("stop plus large que demandé : déplacement non constaté")
+    tighter = (position.stop_loss > command.new_stop_loss) is (position.side is Side.BUY)
+    return _open(
+        "stop déjà plus serré que demandé : une demande en retard pourrait encore l'élargir"
+        if tighter
+        else "stop plus large que demandé : déplacement non constaté"
+    )
 
 
 def settle_stop_move_gone(command: ManagementCommand, gone: GoneProof) -> Settlement:

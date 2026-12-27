@@ -18,6 +18,12 @@ positions au plus une fois toutes les ``MIN_GAP_SECONDS``, écrire la levée pro
   après une levée, avec un journal critique. Le propriétaire en sort en la fermant lui-même.
 - **Une sortie ne passe jamais ici** et n'attend rien d'ici.
 
+**Tous les numéros comptent.** Une position dont le ticket a changé ne reçoit un déplacement que si la base connaît déjà
+ses deux numéros (``position_numbers``) ; seule la signature d'une fermeture les y écrit. Tant qu'une position ouverte
+porte le ticket de la commande ou l'un des identifiants notés pour lui, rien n'est levé. Si deux positions ont porté ce
+ticket, les deux doivent avoir disparu. L'identifiant noté retrouve aussi l'entrée signée de la position : une autre
+position ouverte, prouvée d'une autre entrée, ne retient alors plus rien. D'origine inconnue, elle retient toujours.
+
 Entre deux lectures d'une même preuve, chaque passage vérifie la liaison au serveur. Une coupure plus brève qu'un
 passage peut échapper (hypothèse ``H-XM-RELINK-POSITIONS``, à vérifier en démo).
 
@@ -55,6 +61,10 @@ class WaitingMove(Protocol):
     def position_ticket(self) -> int: ...
     @property
     def unknown_since(self) -> datetime: ...
+    @property
+    def identifiers(self) -> frozenset[int]:
+        """Ceux que la base connaît pour ce ticket ; vide : il est l'identifiant de la position."""
+        ...
 
 
 class ReleasedMove(Protocol):
@@ -64,6 +74,8 @@ class ReleasedMove(Protocol):
     def position_ticket(self) -> int: ...
     @property
     def reading_ids(self) -> tuple[UUID, UUID]: ...
+    @property
+    def identifiers(self) -> frozenset[int]: ...
 
 
 class Moves(Protocol):
@@ -109,7 +121,7 @@ class StopMoveReleases:
         self._outstanding = outstanding
         self._monotonic = monotonic
         self._pairs = AbsencePairs()
-        self._released: dict[UUID, int] = {}
+        self._released: dict[UUID, frozenset[int]] = {}  # tous les numéros de la position de chaque commande levée
         self._waiting: frozenset[int] | None = None  # positions en attente d'une levée ; ``None`` : base jamais lue
         self._told: set[UUID] = set()
         self._unrecognised: frozenset[int] = frozenset()  # positions inconnues déjà signalées
@@ -126,7 +138,7 @@ class StopMoveReleases:
         return (
             self._waiting is None
             or position_ticket in self._waiting
-            or position_ticket in self._released.values()
+            or position_ticket in _all(self._released.values())
             or self._outstanding.stop_move_unknown(position_ticket)
         )
 
@@ -137,12 +149,12 @@ class StopMoveReleases:
         except Exception as error:  # signalé, jamais silencieux : rien n'est libéré
             _log.warning("stop_move_release.base_unread", account_ref=self._ref, error_type=type(error).__name__)
             return False
-        self._waiting = frozenset(move.position_ticket for move in moves.pending)
+        self._waiting = _all(map(_numbers, moves.pending))
         self._tell_missing(moves.pending)
         for move in moves.released:
             if move.command_id not in self._released:  # d'un autre processus, ou écrite malgré une réponse perdue
                 self._hold()
-            self._free(move.command_id, move.position_ticket, move.reading_ids)
+            self._free(move.command_id, _numbers(move), move.reading_ids)
         if not self._released:
             self._outstanding.free()
         if not moves.pending and not self._released:
@@ -158,7 +170,7 @@ class StopMoveReleases:
         inconnue se constate à la lecture suivante de ``run``, qui relit d'où elle vient."""
         found = frozenset(numbers)
         self._pairs.seen(found)
-        back = sorted(found & frozenset(self._released.values()))
+        back = sorted(found & _all(self._released.values()))
         if not back:
             return
         self._hold()
@@ -219,7 +231,7 @@ class StopMoveReleases:
         if released:
             self._hold()
         waited = {seen for move in pending for seen in _sought(move, entries).maybe_in(reading.positions)}
-        expected = frozenset(self._released.values()) | {move.position_ticket for move in pending}
+        expected = _all(self._released.values()) | _all(map(_numbers, pending))
         unknown = frozenset(
             seen.numbers.ticket for seen in waited | set(released) if not is_same(expected, seen.numbers)
         )
@@ -231,8 +243,7 @@ class StopMoveReleases:
 
     def _sought(self, entries: tuple[SignedEntry, ...]) -> Sought:
         """Toutes les positions levées du compte."""
-        tickets = sorted(set(self._released.values()))
-        return Sought(positions=tuple(frozenset({ticket}) for ticket in tickets), entries=entries)
+        return Sought(positions=tuple(sorted(set(self._released.values()), key=sorted)), entries=entries)
 
     def _confirm(self, entries: tuple[SignedEntry, ...], reading: AttestedPositions) -> None:
         """Fin d'une retenue : deux lectures sans aucune des positions levées, ni aucune position inconnue."""
@@ -260,18 +271,26 @@ class StopMoveReleases:
             )
             return False
         self._pairs.forget(move.command_id)
-        self._free(move.command_id, move.position_ticket, (proof.first.reading_id, proof.second.reading_id))
+        self._free(move.command_id, _numbers(move), (proof.first.reading_id, proof.second.reading_id))
         return True
 
-    def _free(self, command_id: UUID, position_ticket: int, reading_ids: tuple[UUID, UUID]) -> None:
-        self._released[command_id] = position_ticket
+    def _free(self, command_id: UUID, numbers: frozenset[int], reading_ids: tuple[UUID, UUID]) -> None:
+        self._released[command_id] = numbers
         entry = next((e for e in self._outstanding.entries() if e.command_id == command_id), None)
         if entry is not None and not entry.released:
             self._outstanding.apply(command_id, stop_move_released(reading_ids))
 
 
+def _numbers(move: WaitingMove | ReleasedMove) -> frozenset[int]:
+    return move.identifiers | {move.position_ticket}
+
+
+def _all(numbers: Iterable[frozenset[int]]) -> frozenset[int]:
+    return frozenset(number for one in numbers for number in one)
+
+
 def _sought(move: WaitingMove, entries: tuple[SignedEntry, ...]) -> Sought:
-    return Sought(positions=(frozenset({move.position_ticket}),), entries=entries)
+    return Sought(positions=(_numbers(move),), entries=entries)
 
 
 __all__ = ["Moves", "PositionsReading", "ReleaseStore", "ReleasedMove", "StopMoveReleases", "WaitingMove"]

@@ -1,4 +1,4 @@
-"""Montée et descente de la migration 0021 : levées d'un déplacement de stop et tickets successifs (ADR 0048).
+"""Montée et descente de la migration 0022 : levées d'un déplacement de stop et tickets successifs (ADR 0048).
 
 - **Montée** sur une base qui a déjà un déplacement de stop sans issue : rien ne se lève seul, l'entrée attend encore.
 - **Descente** à vide : le corps et les droits de ``tia.move_command`` reviennent, à l'identique.
@@ -31,7 +31,7 @@ from traderia.storage.db.stop_move_releases import PgStopMoveReleases
 pytestmark = pytest.mark.integration
 
 S = CommandStatus
-PREVIOUS, REVISION = "0020", "0021"
+PREVIOUS, REVISION = "0021", "0022"
 ACCOUNT = "sim-montee"
 TICKET = 555
 TABLES = (r.STOP_MOVE_RELEASES_TABLE, r.POSITION_TICKETS_TABLE)

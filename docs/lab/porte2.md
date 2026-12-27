@@ -2,7 +2,8 @@
 
 Module `traderia.lab.backtest.gate2`. Il évalue, sur un résultat de backtest, les critères préenregistrés de la porte
 2 (`docs/REFERENCE.md`, § 16), sans test de significativité. Il n'admet rien : l'entrée en démo (`DEMO_ADMITTED`)
-reste une décision du propriétaire, qui cite ses expériences.
+reste une décision du propriétaire, qui cite ses expériences. Depuis l'ADR 0036, amendement 1, cette décision est
+refusée si aucune expérience citée ne satisfait la porte (§ 6).
 
 ## 1. Critères
 
@@ -73,7 +74,34 @@ préenregistrés de REFERENCE § 16, et rien n'est relâché.
 
 Le branchement sur l'importeur commun des historiques externes viendra quand il sera publié.
 
-## 6. Rapport exploratoire, en texte et en fichier
+## 6. Mesure gardée dans le résultat, puis rejugée (ADR 0036, amendement 1)
+
+Tout backtest terminé écrit `metrics["gate2"]`, une seule fois, dans le résultat de son exécution (`gate2_measure`).
+
+| Champ | Contenu |
+| --- | --- |
+| `criteria_version` | version de cette forme, `1.0.0` |
+| `region` | début et fin, écrits comme dans l'exposition consignée |
+| `trading_days` | jours de trading du lundi au vendredi (`gate2_depth`) |
+| `n_trades` | positions fermées |
+| `net_realistic`, `net_spread_stress`, `subperiod_net` | gains nets **exacts**, en texte décimal, sans exposant |
+| `spread_multiplier` | multiplicateur du scénario `SPREAD_STRESS` |
+
+- **Aucun verdict n'est écrit, aucun ne serait cru.** `registry.gate2_record.gate2_refusals` recalcule les critères, et
+  recoupe ces valeurs avec les scénarios du même résultat et avec l'exposition de son exécution.
+- **Arrondi** : un critère se juge sur la valeur exacte. L'arrondi du journal (huit décimales, demi vers le pair) ne
+  sert qu'à la comparer au scénario.
+- **Motif d'un refus** : « porte 2 non satisfaite », avec au plus G4, G5 ou la profondeur. G1 à G3 diraient le signe
+  d'un gain. Un refus sans détail peut aussi venir d'une valeur absente ou mal formée.
+- Une région sans trois jours de trading entiers ne gêne pas la recherche : le résultat s'enregistre, la clé dit qu'il
+  n'y a pas de mesure, et ce résultat ne satisfera jamais la porte.
+- Un résultat enregistré avant cette règle, ou un walk-forward, n'a pas la clé : il ne satisfait pas la porte.
+- Un rejeu d'un résultat plus ancien diffère de l'original par cette clé.
+
+`registry.admission` emploie ce jugement avant d'enregistrer une admission, puis à chaque lecture de son statut. La base
+applique les mêmes règles à une écriture directe (`registre-schema-admission.md`).
+
+## 7. Rapport exploratoire, en texte et en fichier
 
 `exploratory.explore` présente les mêmes mesures sans verdict, y compris sous la profondeur de 520 jours.
 `exploratory_file.write_exploratory_file` les écrit dans un fichier `<result_id>.json`, que l'API de simulation

@@ -225,6 +225,8 @@ Lignes du journal technique. Aucune ne retient ni ne presse une sortie.
 | `exit_alert.watching` | information | toutes les 60 secondes, même quand rien n'attend | son silence, `book_read` faux ou `exits_decided` faux est une alerte |
 | `outcome_report.number_missing` | critique | le courtier annonce une exécution sans numéro d'ordre : issue inconnue, puis relue | rien, sauf si l'issue reste inconnue |
 | `outcome_report.number_refused` | critique | ce numéro est déjà à une autre entrée, ou l'entrée en a déjà un autre ; l'issue s'écrit seule | prévenir la coordination ; ne rien corriger à la main |
+| `outcome_report.not_written` | critique | la base refuse l'issue d'une entrée et son numéro, ou ne répond pas : les entrées restent fermées, et chaque passage réessaie ; redit toutes les 5 minutes tant que l'écriture échoue. Le numéro et l'état annoncés par le courtier sont dans la ligne | si elle revient, vérifier la base ; ne rien corriger à la main |
+| `outcome_report.written_at_last` | avertissement | l'issue est enfin écrite ; `outcome_report.number_refused` dit si le numéro manque. Cette fin ne se dit pas après un redémarrage, ni si une écriture restée sans réponse avait tenu | rien |
 | `outcome_report.malformed` | critique | le compte rendu ne peut pas se former ; l'issue n'attend pas pour toujours | prévenir la coordination |
 | `runtime.exit_target_ambiguous` | critique | deux positions répondent aux numéros d'une même sortie : rien n'est signé | regarder les positions ; ne rien renvoyer à la main |
 | `runtime.position_origin_unread` | avertissement | la provenance d'une position n'a pas pu se relire : elle reste possible | rien, sauf si cela dure |
@@ -240,6 +242,10 @@ est le numéro de l'ordre d'ouverture : il s'écrit dans la même transaction qu
 - **Le gardien n'est pas demandé.** Le courtier factice n'a pas de terminal, et ses positions disparaissent avec le
   programme. Le service l'écrit au démarrage et dans l'événement de début de session. Une session simulée ne prouve rien
   sur le gardien.
+- **La simulation n'exerce pas l'exécution « au marché ».** Le courtier factice travaille en exécution instantanée : il
+  refuse un prix qui s'est éloigné de plus que l'écart signé. En exécution « au marché », le courtier donne son prix,
+  sans plafond. Une session simulée ne prouve donc rien sur ce mode, ni sur les prix que XM donnera. Le service lit le
+  prix et envoie dans le même passage : ce refus ne se produit pas de lui-même en session.
 - **Entrées au marché seulement.** Une intention avec un ordre en attente est refusée. S'il restait malgré tout un ordre
   en attente à la fin, elle serait « non constatée ».
 - **La clé des commandes ne vit qu'en mémoire.** Elle est neuve à chaque démarrage et jamais écrite. Aucune commande

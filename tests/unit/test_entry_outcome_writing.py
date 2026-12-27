@@ -240,6 +240,8 @@ def test_a_failed_outcome_closes_the_gateway_until_it_is_rebuilt(kept: bool) -> 
     entries.failure = gateways.RefusedError()  # même un refus certain : la base garde ``SENDING``
     the_gateway = gateway(memory, entries if kept else None)
     the_gateway.move(command.command_id, S.PENDING, S.SENDING, "envoi")
+    if kept:  # la base refuse aussi l'issue seule
+        memory.plan["move:UNKNOWN"] = (gateways.RefusedError(), False)
     with pytest.raises(gateways.RefusedError if kept else ValueError):
         the_gateway.move_entry(command.command_id, S.SENDING, S.SENT, "accepté", report(command))
     with pytest.raises(GatewayClosedError):

@@ -101,7 +101,7 @@ def test_the_constants_follow_the_conception() -> None:
 
 
 def test_only_control_and_exec_read_the_five_tables(pg_db: PgTestDatabase) -> None:
-    assert migrate.current_revision(pg_db.engine) == "0021"  # tête : levées de stop et tickets successifs
+    assert migrate.current_revision(pg_db.engine) == "0022"  # tête : levées de stop et tickets successifs
     assert writer_exists(pg_db.engine)  # à la tête, le rôle d'écriture est relu : la preuve ne tient pas au vide
     assert identity_rights(pg_db.engine) == {(role, table, "*") for role in READERS for table in TABLES}
 
@@ -373,6 +373,8 @@ CLOSED_LIST: dict[str, tuple[str, ...]] = {
     "tia.move_command(uuid, uuid, text, text, text, timestamptz, bigint, bigint[], uuid, bigint)": ("tia_exec",),
     # 0020 : issue d'une intention d'entrée, avec sa preuve d'audit (roles.ENTRY_OUTCOME_FUNCTION)
     "tia.record_entry_outcome(uuid, text, uuid, text, bigint, text)": ("tia_control",),
+    # 0021 : journal des statuts d'une version et blocage de ses entrées (ADR 0036, amendement 1)
+    "tia.read_status_journal(text, text)": ("tia_control",),
     # ADR 0048, amendement 1 : levée d'un déplacement de stop sans issue (roles.STOP_MOVE_RELEASE_FUNCTION)
     "tia.release_stop_move(uuid, bigint, uuid, timestamptz, timestamptz, uuid, timestamptz, timestamptz, bigint, "
     "uuid, bigint)": ("tia_exec",),

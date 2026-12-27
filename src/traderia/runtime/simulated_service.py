@@ -109,6 +109,7 @@ from .simulated_stores import CommandBase, LeasedAccount, SimulatedStores
 _log = get_logger(__name__)
 
 _SIMULATION: Final = EnvironmentKind.SIMULATION
+_RISK: Final = RiskSettings()  # un seul objet : les entrées et les fermetures du mandat suivent les mêmes réglages
 _CLOSES: Final = frozenset({ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE})
 WORKER: Final = "simulated-control"
 
@@ -306,7 +307,7 @@ class _Composition:
         keeper = RegisterKeeper(
             port=self.register, clock=self.clock, calendar=self.cycles, limits=self.limits, marks=marks
         )
-        settings = JudgeSettings(environment=_SIMULATION, policy=self.settings.policy)
+        settings = JudgeSettings(environment=_SIMULATION, policy=self.settings.policy, risk=_RISK)
         declared = DeclaredStrategy(SimulationStatus(scope=self.scope, **self.settings.service.strategy.model_dump()))
         judge = EntryJudge(
             accounts=accounts,
@@ -480,7 +481,7 @@ class _Composition:
                 account_ref=self.ref,
                 magic=self.binding.magic,
                 mandate=self.last_mandate.read,
-                settings=RiskSettings(),
+                settings=_RISK,
                 clock=clock,
             ),
             account_ref=self.ref,

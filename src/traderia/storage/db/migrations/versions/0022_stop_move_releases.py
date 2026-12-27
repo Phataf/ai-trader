@@ -24,8 +24,8 @@ Descente refusée si une ligne existe dans l'une des deux tables ; sinon elle re
 Si une autre migration réécrit ``tia.move_command`` avant l'arrivée de celle-ci, ``FORMER`` et ``down_revision``
 changent ensemble.
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0022
+Revises: 0021
 """
 
 from __future__ import annotations
@@ -37,8 +37,8 @@ from alembic import op
 
 from traderia.storage.db import roles as r
 
-revision = "0021"
-down_revision = "0020"
+revision = "0022"
+down_revision = "0021"
 branch_labels = None
 depends_on = None
 

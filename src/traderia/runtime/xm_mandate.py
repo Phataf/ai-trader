@@ -43,6 +43,7 @@ class XmLastMandate:
         self._failures = failures
         self._alerts = RepeatedAlerts(monotonic)
         self._current: Mandate | None = None
+        self._last_read: Mandate | None = None
 
     def read(self) -> bool:
         """``False`` : illisible. Un compte sans mandat, ou avec deux, se lit très bien : ``current`` dit ``None``."""
@@ -57,12 +58,17 @@ class XmLastMandate:
         if self._alerts.over(_UNREAD):
             _log.info("xm_mandate.read_again", account_ref=self._ref)
         chosen = register_mandate_for_account(signed, self._ref)
-        self._current = None if chosen is None else chosen.mandate
+        self._current = self._last_read = None if chosen is None else chosen.mandate
         return True
 
     def current(self) -> Mandate | None:
         """Celui de la dernière lecture, pour ``MandateExits``."""
         return self._current
+
+    def last_read(self) -> Mandate | None:
+        """Celui de la dernière lecture **réussie** : base coupée, rien ne se relit. Il ne décide aucune fermeture ; il
+        dit seulement combien de temps une coupure peut durer."""
+        return self._last_read
 
 
 __all__ = ["XmLastMandate"]

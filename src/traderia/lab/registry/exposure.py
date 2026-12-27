@@ -42,6 +42,7 @@ from pydantic import Field, JsonValue, model_validator
 from traderia.core.contracts.base import ContractModel, Sha256Hex, ShortText, Slug, Symbol, UtcDatetime, Version
 from traderia.core.contracts.enums import XM_ORIGINS, DataOrigin
 from traderia.core.contracts.lab import Actor, Claim, weakest_origin
+from traderia.lab.research_period import PERIOD_REFUSALS, reaches_sealed_days
 
 from .errors import LabRegistryError
 
@@ -387,7 +388,16 @@ def check_session_exposures(
         _check_rules(item, earlier, index)
 
 
+def _reads_sealed_days(new: DataExposure) -> bool:
+    """Une lecture de prix de marché après la période de recherche. Une période déjà vue se déclare toujours, une étude
+    de coûts seulement n'est pas concernée, et une confirmation est jugée par ``find_conflicts``."""
+    reading = new.role in ("EXPLORATION", "SELECTION", "PROSPECTIVE") and new.scope == "PRICES"
+    return reading and reaches_sealed_days(new.data_origins, new.end)
+
+
 def _check_rules(new: DataExposure, prior: Iterable[DataExposure], index: EquivalenceIndex) -> None:
+    if _reads_sealed_days(new):
+        raise ExposureRefusedError(PERIOD_REFUSALS["SEALED_DAYS"])
     if missing := undeclared_instruments(new, index):
         names = ", ".join(item.key for item in missing)
         raise ExposureRefusedError(f"équivalence non déclarée : {names}", undeclared=missing)

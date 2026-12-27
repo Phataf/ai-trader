@@ -27,9 +27,9 @@ est perdue : la suivante repart de zéro.
 
 **Décision mise de côté** (``put_off``) : la base refuse encore une écriture plus ancienne du compte, donc celle-ci
 n'est ni au carnet, ni parmi ``unconfirmed``. Elle se nomme comme les autres, avec l'heure de son premier refus, et la
-garde une fois écrite. **Elle n'entre pas dans ``why_waiting``** : la règle des longues coupures ne la compte pas. Quand
-plus aucune règle ne la demande, elle finit par ``NOT_DECIDED_AGAIN`` : rien n'est prouvé fermé. Si la base a tout
-accepté depuis et qu'une règle ne peut plus juger, elle attend encore, et la cause n'est plus la base.
+garde une fois écrite. Elle attend la base, et la règle des longues coupures la compte, tant qu'une écriture du compte
+reste refusée. Quand plus aucune règle ne la demande, elle finit par ``NOT_DECIDED_AGAIN`` : rien n'est prouvé fermé. Si
+la base a tout accepté depuis et qu'une règle ne peut plus juger, elle attend encore, et la cause n'est plus la base.
 
 **Carnet illisible** (``look(None)``) : les fermetures déjà connues restent en retard et se répètent ; ``watching`` dit
 ``book_read`` faux. « Illisible » ne vaut jamais « rien n'attend ». Après un redémarrage sur une base coupée, le carnet
@@ -116,13 +116,14 @@ class ExitAlerts:
     @property
     def why_waiting(self) -> Mapping[DueSince, WaitCause]:
         """Pourquoi chaque fermeture due au dernier ``look`` attend, d'après son dernier essai. ``BASE_DOWN`` : son
-        inscription au carnet n'est pas écrite. ``PREVIOUS_UNSETTLED`` : une fermeture est déjà partie. Les
-        décisions mises de côté n'y sont pas."""
-        unwritten = self._unwritten()
+        inscription au carnet n'est pas écrite. ``PREVIOUS_UNSETTLED`` : une fermeture est déjà partie. Une décision
+        mise de côté n'attend la base que tant qu'une écriture du compte n'est pas confirmée : ensuite, c'est une règle
+        qui ne peut pas la redemander."""
+        behind = self._put_off if self._unconfirmed() else frozenset()
+        unwritten = self._unwritten() | behind
         return {
             key: WaitCause.BASE_DOWN if key in unwritten else self._causes.get(key, WaitCause.OTHER)
             for key in self._waiting
-            if key not in self._put_off
         }
 
     def held_back(self, due: DueSince, cause: WaitCause) -> None:

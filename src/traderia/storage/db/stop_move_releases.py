@@ -44,7 +44,9 @@ class ReleaseRefusal(StrEnum):
 _REFUSALS: Final = {sqlstate: ReleaseRefusal(name) for name, sqlstate in r.STOP_MOVE_RELEASE_REFUSALS.items()}
 
 _PENDING: Final = text(
-    """SELECT m.command_id, (m.payload::jsonb ->> 'position_ticket')::bigint AS position_ticket, t.noted_at
+    """SELECT m.command_id, (m.payload::jsonb ->> 'position_ticket')::bigint AS position_ticket, t.noted_at,
+    ARRAY(SELECT p.position_identifier FROM tia.position_tickets AS p WHERE p.account_ref = h.account_ref
+    AND p.position_ticket = (m.payload::jsonb ->> 'position_ticket')::bigint) AS identifiers
     FROM tia.command_journal_heads AS h
     JOIN tia.command_transitions AS t ON t.command_id = h.command_id AND t.seq = h.last_seq
     JOIN tia.management_commands AS m ON m.command_id = h.command_id
@@ -53,7 +55,9 @@ _PENDING: Final = text(
     ORDER BY t.noted_at, m.command_id"""
 )
 _RELEASED: Final = text(
-    """SELECT s.command_id, s.position_ticket, s.first_reading_id, s.second_reading_id
+    """SELECT s.command_id, s.position_ticket, s.first_reading_id, s.second_reading_id,
+    ARRAY(SELECT p.position_identifier FROM tia.position_tickets AS p WHERE p.account_ref = s.account_ref
+    AND p.position_ticket = s.position_ticket) AS identifiers
     FROM tia.stop_move_releases AS s WHERE s.account_ref = :account_ref ORDER BY s.recorded_at, s.command_id"""
 )
 _RELEASE: Final = text(
@@ -96,6 +100,7 @@ class UnknownStopMove:
     command_id: UUID
     position_ticket: int
     unknown_since: datetime  # horloge du connecteur
+    identifiers: frozenset[int] = frozenset()  # notés en base pour ce ticket (``tia.position_tickets``)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +108,7 @@ class ReleasedStopMove:
     command_id: UUID
     position_ticket: int
     reading_ids: tuple[UUID, UUID]
+    identifiers: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -130,9 +136,17 @@ class PgStopMoveReleases:
         failure = "lecture des déplacements de stop sans issue impossible"
         pending, released = self._run([(_PENDING, account), (_RELEASED, account)], failure)
         return StopMoves(
-            pending=tuple(UnknownStopMove(row.command_id, row.position_ticket, row.noted_at) for row in pending),
+            pending=tuple(
+                UnknownStopMove(row.command_id, row.position_ticket, row.noted_at, frozenset(row.identifiers))
+                for row in pending
+            ),
             released=tuple(
-                ReleasedStopMove(row.command_id, row.position_ticket, (row.first_reading_id, row.second_reading_id))
+                ReleasedStopMove(
+                    row.command_id,
+                    row.position_ticket,
+                    (row.first_reading_id, row.second_reading_id),
+                    frozenset(row.identifiers),
+                )
                 for row in released
             ),
         )

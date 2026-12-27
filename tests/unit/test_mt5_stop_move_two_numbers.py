@@ -233,7 +233,7 @@ def test_the_outcome_is_read_on_the_position_under_its_new_ticket() -> None:
 def test_a_move_signed_under_a_changed_ticket_needs_the_other_numbers() -> None:
     command = move(Ledger(), position_ticket=BEFORE)
     assert not settle_stop_move(command, (renumbered(),)).closes  # dans le doute, bloque
-    assert settle_stop_move(command, (renumbered(),), frozenset({IDENTIFIER})).status is S.SENT
+    assert settle_stop_move(command, (renumbered(),), frozenset({IDENTIFIER}), identifier=IDENTIFIER).status is S.SENT
 
 
 def test_two_positions_for_one_move_prove_nothing() -> None:

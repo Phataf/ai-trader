@@ -21,13 +21,13 @@ from pydantic import JsonValue
 
 from traderia.lab.data.catalog import file_sha256
 from traderia.lab.registry.canonical import unsigned_sha256
+from traderia.lab.registry.gate2_record import rounded_money as _money
 
 from .records import RunOutcome, TradeRecord
 
 LIMIT_FILL_RULE: Final = "ONE_TICK_THROUGH"
 """Règle d'exécution des ordres limite, publiée avec leur sort (``docs/lab/backtest.md``, § 4)."""
 ZERO: Final = Decimal(0)
-_MONEY: Final = Decimal("0.00000001")
 
 JOURNAL_SCHEMA: Final = pa.schema(
     [
@@ -57,10 +57,6 @@ JOURNAL_SCHEMA: Final = pa.schema(
     ]
 )
 """Journal des trades ; montants en texte décimal exact (aucun arrondi binaire). L'exécution est toujours simulée."""
-
-
-def _money(value: Decimal) -> str:
-    return str(value.quantize(_MONEY))
 
 
 def trade_row(trade: TradeRecord) -> dict[str, object]:

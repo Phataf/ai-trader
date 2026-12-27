@@ -35,7 +35,7 @@ from traderia.control.keys import HmacKeyRing
 from traderia.control.kill_switch import KillSwitch
 from traderia.control.position_origin import SignedEntry
 from traderia.control.proof_schedule import ProofSchedule
-from traderia.control.risk.rules import RiskSettings
+from traderia.control.risk.rules import RiskSettings, weekend_close_due
 from traderia.control_service.base_outage import BaseOutage
 from traderia.control_service.emergency_exits import EmergencyExits
 from traderia.control_service.exit_alerts import ExitAlerts
@@ -45,7 +45,7 @@ from traderia.control_service.stop_exits import StopExits
 from traderia.control_service.unproven_outcomes import NUMBERLESS_HELD, NUMBERLESS_OVER, UnprovenOutcomes
 from traderia.control_service.xm_loop import XmAccountLoop, XmLoopSettings, XmState
 from traderia.control_service.xm_pulse import XmPulse
-from traderia.core.contracts import KillSwitchCommand, ManagementCommand, SymbolSpec, TradingMode
+from traderia.core.contracts import HoldingRules, KillSwitchCommand, ManagementCommand, SymbolSpec, TradingMode
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel, KillSwitchOrigin, ManagementAction
 from traderia.core.ports import BrokerPosition, BrokerTradeResult, Clock
 from traderia.mt5 import translate
@@ -79,6 +79,7 @@ from .xm_connection import DevelopmentSession, XmConnection
 from .xm_entries import EntryRecords
 from .xm_exits import ExitParts, OrderCancelling, XmExits
 from .xm_failures import XmFailures
+from .xm_lease import LeaseInHand
 from .xm_mandate import XmLastMandate
 from .xm_prices import GuardedPrices, XmPrices
 from .xm_quota import Limiter, SendQuota
@@ -185,12 +186,15 @@ class Awaited:
     - ``register`` : transactions écrites, puis registre à jour ;
     - ``market``, ``server_offset``, ``normalizer`` : l'heure du serveur, par compte (ADR 0055). ``market`` reçoit la
       seule source des prix. Il en lit un à chaque passage : sur un compte calme, personne d'autre ne le fait, et sans
-      prix la photographie du compte ne s'écrit jamais ;
+      prix la photographie du compte ne s'écrit jamais. ``server_offset`` sert aussi base coupée : il ne lit pas la
+      base et ne lève rien, il rend ``None`` si l'écart n'est pas connu ;
     - ``market_closed`` : vrai seulement si ce symbole est fermé **à coup sûr** ; ``markets_closed`` : tous le sont ;
-    - ``weekend_ahead`` : le mandat interdit le week-end, et ses fermetures sont dues, ou leur heure est inconnue ;
+    - ``weekend_ahead`` : une raison de plus de tenir les fermetures du week-end pour dues. L'assemblage les juge déjà
+      lui-même, avec les réglages des fermetures ;
     - ``guardian_read_since`` : le gardien a lu un signe écrit à partir de cette heure ;
     - ``checks`` : les contrôles d'entrée que rien n'est ici capable de dire ;
-    - ``beat`` : le battement par compte, en base ; ``intents`` : la file, son jugement et son envoi."""
+    - ``beat`` : le battement par compte, en base ;
+    - ``intents`` : la file, son jugement et son envoi ; son juge emploie ``EntryWay.risk``."""
 
     cancels: OrderCancelling
     register: Callable[[], bool]
@@ -204,15 +208,25 @@ class Awaited:
     guardian_read_since: Callable[[datetime], bool]
     checks: Mapping[EntryCheck, Callable[[], tuple[str, ...]]]
     beat: Callable[[XmState], bool]
-    intents: Callable[[EntryWay], Intents]
+    intents: Callable[[EntryWay], JudgedIntents]
+
+
+class JudgedIntents(Intents, Protocol):
+    """La file des intentions, qui dit avec quels réglages du risque elle les juge : ceux que rend son juge
+    (``EntryJudge.risk_settings``), jamais une copie de ``EntryWay.risk``, qui se vérifierait elle-même."""
+
+    @property
+    def risk_settings(self) -> RiskSettings: ...
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EntryWay:
-    """Ce qu'une entrée emploie du service : l'envoi, seul chemin vers le courtier, et la passerelle qui la retient."""
+    """Ce qu'une entrée emploie du service : l'envoi, seul chemin vers le courtier, la passerelle qui la retient, et les
+    réglages du risque des fermetures. ``JudgeSettings.risk`` les reçoit d'ici, jamais d'ailleurs."""
 
     send: Callable[[Command], CommandStatus | None]
     paused: Callable[[str], bool]  # prix en pause : aucune entrée sur ce symbole
+    risk: RiskSettings
 
 
 # --- petites pièces de branchement
@@ -301,6 +315,9 @@ class _Assembly:
         self.quota = SendQuota(world.limiter, world.patience, monotonic=world.monotonic)
         self.preparing = False
         self.failures = XmFailures(account_ref=self.ref, lease_taken=execution.lease.excluded)
+        self.lease = LeaseInHand(
+            execution.lease, account_ref=self.ref, failures=self.failures, monotonic=self.monotonic
+        )
         self.account = WatchedAccount(session, monotonic=self.monotonic)
         self.guarded = GuardedPrices(
             self.reads, account_ref=self.ref, brief=self._price_block, monotonic=self.monotonic
@@ -470,6 +487,7 @@ class _Assembly:
             clock=self.clock,
             alerts=self.exit_alerts,
             under_the_stop=under_the_stop,
+            lease_ready=self.lease.ready,
             brief=self.brief,
             room=self.quota.room,
         )
@@ -517,7 +535,7 @@ class _Assembly:
                     lock=self._lock_everything,
                     guardian_qualified=rules.guardian_qualified,
                     market_closed=awaited.markets_closed,
-                    weekend_ahead=awaited.weekend_ahead,
+                    weekend_ahead=self._weekend_ahead,
                     monotonic=self.monotonic,
                 ),
                 failures=self.failures,
@@ -526,6 +544,18 @@ class _Assembly:
             account_ref=self.ref,
             magic=rules.magic,
         )
+
+    def _weekend_ahead(self) -> bool:
+        """Les fermetures du week-end sont-elles dues ? Avec les réglages de ces fermetures, et le dernier mandat lu.
+        Sans mandat connu, le week-end est tenu pour interdit : la coupure dure moins longtemps."""
+        known = self.mandate.last_read()
+        due = weekend_close_due(
+            now=self.clock.now(),
+            holding=HoldingRules() if known is None else known.holding,
+            settings=self.rules.risk,
+            server_offset_seconds=self.awaited.server_offset(),
+        )
+        return due or self.awaited.weekend_ahead()
 
     def _lock_everything(self) -> tuple[str, ...]:
         """La règle des longues coupures : l'arrêt « tout fermer » de ce compte. Ne se répète pas."""
@@ -604,11 +634,26 @@ class _Assembly:
             return (f"arrêt d'urgence : {state.level.value}", *guardian())
         return guardian()
 
+    def _intents(self, send: Callable[[Command], CommandStatus | None]) -> JudgedIntents:
+        """Un seul objet pour les entrées, les fermetures et la durée d'une coupure. Deux réglages différents
+        fermeraient les positions à une heure et laisseraient entrer jusqu'à une autre."""
+        intents = self.awaited.intents(EntryWay(send=send, paused=self.guarded.paused, risk=self.rules.risk))
+        if intents.risk_settings is not self.rules.risk:
+            raise ValueError("réglages du risque : les entrées n'emploient pas ceux des fermetures")
+        return intents
+
     # --- tout ensemble
 
     def _sending(self) -> None:
         """L'envoi se construit avant les sorties, qui le reçoivent : elles se cherchent au moment d'envoyer."""
         self.exits.sending()
+
+    def _leaving(self, dispatch: Callable[[Command], CommandStatus], command: Command) -> CommandStatus:
+        """Une sortie, déjà signée : le bail est prouvé de nouveau si la signature a duré. En échec, le journal juge.
+        Une entrée ne bat jamais le bail."""
+        if isinstance(command, ManagementCommand):
+            self.lease.ready()
+        return dispatch(command)
 
     def assemble(self) -> AssembledXm:
         rules, awaited, journal = self.rules, self.awaited, self.execution.journal
@@ -617,7 +662,7 @@ class _Assembly:
         answers = BrokerAnswers(self.quota.within(self._prepare))
         dispatcher = self._dispatcher(gateway, answers)
         send = XmSend(
-            dispatcher.dispatch,
+            partial(self._leaving, dispatcher.dispatch),
             account_ref=self.ref,
             held_here=answers.held_here,
             sending=self._sending,
@@ -640,7 +685,7 @@ class _Assembly:
         queries = self._queries()
         steps = _WatchingSteps(
             XmStepParts(
-                lease=self.execution.lease,
+                lease=self.lease,
                 verify_account=self.connection.prove,
                 gateway=gateway,
                 sweep=lambda: journal.expire_overdue(self.ref, self.clock.now()),
@@ -654,7 +699,7 @@ class _Assembly:
                 market=awaited.market(self.guarded),
                 integrity=awaited.integrity,
                 checks=self.checks,
-                intents=awaited.intents(EntryWay(send=send, paused=self.guarded.paused)),
+                intents=self._intents(send),
                 unproven=UnprovenOutcomes(account_ref=self.ref, monotonic=self.monotonic),
                 numberless=UnprovenOutcomes(
                     account_ref=self.ref, monotonic=self.monotonic, held=NUMBERLESS_HELD, over=NUMBERLESS_OVER
@@ -689,8 +734,9 @@ def assemble(
     world: World,
     awaited: Awaited,
 ) -> AssembledXm:
-    """``ValueError`` si un contrôle d'entrée manque ; ``ClockError`` si l'heure du compte est déclarée en UTC alors que
-    ses lectures ne se disent pas simulées. Rien n'est lu ni écrit ici : la boucle commence au premier passage."""
+    """``ValueError`` si un contrôle d'entrée manque, ou si les entrées n'emploient pas les réglages du risque des
+    fermetures ; ``ClockError`` si l'heure du compte est déclarée en UTC alors que ses lectures ne se disent pas
+    simulées. Rien n'est lu ni écrit ici : la boucle commence au premier passage."""
     return _Assembly(
         ground,
         session=session,
@@ -713,6 +759,7 @@ __all__ = [
     "ControlSide",
     "EntryWay",
     "ExecutionSide",
+    "JudgedIntents",
     "StopCopy",
     "World",
     "XmRules",

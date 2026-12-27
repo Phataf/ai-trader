@@ -61,7 +61,10 @@ def has_evidence_prudence(result: ExperimentResult) -> bool:
     """Vrai seulement si la prudence d'exécution et l'origine des coûts écrites forment un couple justifié, et si
     le résultat ne repose ni sur un jour du serveur XM non mesuré, ni sur un défaut de données ouvert."""
     pair = (result.metrics.get("execution_prudence"), result.metrics.get("execution_costs"))
-    return pair in EVIDENCE_PRUDENCE and not (has_unmeasured_server_day(result) or has_open_data_defect(result))
+    # Comparaison sans empreinte : une liste ou un objet écrit à la place d'un texte est un refus, jamais une erreur.
+    return any(pair == justified for justified in EVIDENCE_PRUDENCE) and not (
+        has_unmeasured_server_day(result) or has_open_data_defect(result)
+    )
 
 
 def has_unmeasured_server_day(result: ExperimentResult) -> bool:

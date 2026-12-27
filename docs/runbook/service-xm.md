@@ -151,6 +151,7 @@ Tant qu'un état dure, sa ligne se répète toutes les cinq minutes, sauf mentio
 | `unproven_outcomes.entries_held`, `xm_settling.not_reconcilable` | l'issue d'un ordre reste inconnue ; rien ne se renvoie. Fin : `unproven_outcomes.over` | regarder l'ordre dans MetaTrader 5 ; ne rien corriger en base |
 | `xm_settling.proofs_disagree` | la base et le courtier disent deux issues différentes | ne rien corriger à la main ; garder le journal |
 | `outcome_report.number_missing`, `outcome_report.number_refused`, `outcome_report.malformed` | la réponse du courtier à une entrée est sans numéro, ou ne s'écrit pas en entier | regarder l'ordre dans MetaTrader 5 ; garder le journal |
+| `outcome_report.not_written` | la base refuse l'issue d'une entrée et son numéro, ou ne répond pas : les entrées restent fermées, et chaque passage réessaie. Le numéro et l'état annoncés par le courtier sont dans la ligne. Fin : `outcome_report.written_at_last`, sauf après un redémarrage | si elle revient, vérifier PostgreSQL ; ne rien corriger à la main |
 | `outcome_report.stop_missing` | l'ordre relu chez le courtier ne porte pas de stop | regarder la position ; les lignes des stops disent la suite |
 | `order_command_issue_audit_failed` | la preuve d'une entrée ne s'écrit pas : l'entrée ne part pas | vérifier PostgreSQL |
 | `missing_numbers.entries_held`, `missing_numbers.not_found` | un ordre exécuté dont le numéro reste introuvable. Fin : `missing_numbers.over` | regarder les positions dans MetaTrader 5 |
@@ -165,3 +166,8 @@ Tant qu'un état dure, sa ligne se répète toutes les cinq minutes, sauf mentio
 - La liaison avec un vrai terminal n'est pas branchée : aucun envoi vers XM n'existe.
 - La règle du pire prix refuse toute entrée « au marché » : sur XM, aucune entrée ne part.
 - La seconde voie de l'arrêt d'urgence attend la preuve `H-XM-CLOSE-BY-TICKET` (`xm-facts.md`).
+- Vingt secondes après la dernière preuve du bail, il se bat de nouveau avant qu'une fermeture relise la position, se
+  signe ou parte : la ligne `xm_lease.beaten_again` dit que ce passage dure. Si ce battement manque, rien ne se signe
+  avant le passage suivant, et `exit_alert.overdue` donne la cause `BASE_SLOW`.
+- Une signature qui dure 30 secondes ou plus donne une fermeture déjà échue : elle ne part pas, et une autre se signe au
+  passage suivant.

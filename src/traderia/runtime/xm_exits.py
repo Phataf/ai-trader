@@ -26,7 +26,7 @@ mandat (``mandate_exits``), durée d'une coupure (``base_outage``), retards (``e
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
@@ -35,9 +35,11 @@ from uuid import UUID
 
 from traderia.control.absence import FlatWatch
 from traderia.control.exit_book import ExitBookError, ExitStoreError
+from traderia.control.exits import ExitDuty
+from traderia.control.position_identity import AmbiguousPositionError, known_numbers, the_one
 from traderia.control_service.base_outage import BaseOutage
 from traderia.control_service.emergency_exits import EmergencyExits
-from traderia.control_service.exit_alerts import ExitAlerts, WaitCause
+from traderia.control_service.exit_alerts import DueSince, ExitAlerts, WaitCause
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import DueExit, due_closes
 from traderia.control_service.mandate_exits import HeldPosition, MandateExits, Undecided
@@ -55,6 +57,9 @@ _log = get_logger(__name__)
 
 _NOT_JUDGED: Final = frozenset({Undecided.NO_MANDATE, Undecided.HOLDING_UNKNOWN})
 """Le mandat n'a pas jugé chaque position : une décision mise de côté attend peut-être toujours."""
+
+_BEFORE_ANY_EXIT: Final = frozenset({"lease", "account", "positions"})
+"""Étapes sans lesquelles rien ne se décide ni ne s'essaie, sous leur nom dans ``XmFailures``."""
 
 _OUTSIDE: Final = frozenset(
     {WaitCause.MARKET_CLOSED, WaitCause.NO_PRICE, WaitCause.QUOTA_BUSY, WaitCause.POSITION_DOUBT}
@@ -143,6 +148,8 @@ class XmExits:
         self._unread: frozenset[UUID] | None = None  # réponses pas relues ; ``None`` : aucune ne l'a été à ce passage
         self._base_lost = False
         self._answers: dict[DueExit, ExitAct] = {}  # du dernier essai de chaque sortie encore due
+        self._asked: set[DueSince | None] = set()  # fermetures essayées à ce passage
+        self._proven = False  # bail et compte prouvés depuis le lancement : la boucle ne lit rien avant
         self._stopping = False  # arrêt demandé : il ne se reprend pas
         self._flat = FlatWatch()
 
@@ -151,9 +158,11 @@ class XmExits:
     def begin(self) -> None:
         """À la première étape de chaque passage."""
         self._reading, self._unread, self._base_lost = None, None, False
+        self._asked.clear()
+        self._parts.failures.begin()
 
     def read(self) -> bool:
-        self._reading = None
+        self._reading, self._proven = None, True
         done = False
         try:
             done = self._parts.failures.done("positions", self._read)
@@ -258,9 +267,17 @@ class XmExits:
         """Une fermeture a déjà été signée pour cette sortie ; sans carnet relu, on ne sait pas."""
         book = self._parts.recovery.book
         duties = () if book is None else book.open_duties(self._ref)
-        return any(bool(one.commands) for one in duties if one.position_ticket == due.position_ticket)
+        return any(bool(one.commands) for one in duties if self._is_of(one, due))
+
+    @staticmethod
+    def _is_of(duty: ExitDuty, due: DueExit) -> bool:
+        """La sortie du carnet dont il s'agit. Deux positions peuvent avoir porté le même ticket : l'identifiant, s'il a
+        été lu, dit laquelle."""
+        named = due.position_identifier
+        return duty.position_ticket == due.position_ticket and named in {None, duty.position_identifier}
 
     def act(self, due: DueExit) -> ExitAct:
+        self._asked.add(due.alert_key)
         if self._parts.opening.holds(due, self._symbol(due)):
             self._held_back(due, WaitCause.MARKET_CLOSED)
             return ExitAct.WAITS
@@ -298,12 +315,19 @@ class XmExits:
         return answer
 
     def _symbol(self, due: DueExit) -> str | None:
-        """Celui de la lecture de ce passage ; ``None`` si la cible n'y est pas."""
+        """Celui de la lecture de ce passage ; ``None`` si la cible n'y est pas, ou si deux positions y répondent : rien
+        n'est alors retenu. Une position se reconnaît comme pour l'envoi, à son identifiant : le marché fermé d'une
+        autre, qui porte aujourd'hui son ancien ticket, ne la retient pas."""
         if self._reading is None:
             return None
-        targets = self._reading.positions if due.order_ticket is None else self._reading.orders
-        ticket = due.position_ticket if due.order_ticket is None else due.order_ticket
-        return next((one.symbol for one in targets if one.ticket == ticket), None)
+        if due.position_ticket is None:
+            return next((one.symbol for one in self._reading.orders if one.ticket == due.order_ticket), None)
+        known = known_numbers(due.position_ticket, due.position_identifier)
+        try:
+            held = the_one(known, self._reading.positions, due.position_identifier)
+        except AmbiguousPositionError:
+            return None
+        return None if held is None else held.symbol
 
     @staticmethod
     def _answer(cause: WaitCause | None, *, done: bool) -> ExitAct:
@@ -318,7 +342,7 @@ class XmExits:
         book = self._parts.recovery.book
         if self._unread is None or book is None:
             return False
-        duty = next((one for one in book.open_duties(self._ref) if one.position_ticket == due.position_ticket), None)
+        duty = next((one for one in book.open_duties(self._ref) if self._is_of(one, due)), None)
         issued = frozenset(one.command_id for one in duty.commands) if duty is not None else frozenset()
         return not self._unread or (bool(issued) and issued.isdisjoint(self._unread))
 
@@ -397,8 +421,8 @@ class XmExits:
         empty = reading is not None and not reading.positions and not reading.orders and settled
         self._parts.outage.whole_pass(succeeded=succeeded and whole, empty=empty)
 
-    def watch(self, *, decided: bool) -> None:
-        """À la fin de chaque passage, sans base ni terminal."""
+    def watch(self, *, decided: bool, gateway_closed: bool = False) -> None:
+        """À la fin de chaque passage, sans base ni terminal. ``gateway_closed`` : aucune sortie ne peut partir."""
         parts, due = self._parts, self.due()
         if due is not None:
             self._answers = {one: answer for one, answer in self._answers.items() if one in due}
@@ -413,9 +437,35 @@ class XmExits:
         parts.alerts.say_undecided(quiet=self._cut_with_nothing_to_close(due))
         keys = None if due is None else [key for one in due if (key := one.alert_key) is not None]
         parts.alerts.look(keys, put_off=parts.recovery.put_off(self._ref))
-        if not self._base_lost:
+        if self._base_lost:
+            return
+        if self._none_can_leave(due, gateway_closed=gateway_closed):
+            parts.outage.refused()
+        else:
             parts.outage.answered()
-            parts.outage.exits_waiting(parts.alerts.why_waiting)
+            parts.outage.exits_waiting(self._causes_of_this_pass(keys or ()))
+
+    def _none_can_leave(self, due: tuple[DueExit, ...] | None, *, gateway_closed: bool) -> bool:
+        """La base répond, mais aucune fermeture n'a pu être décidée ou essayée à ce passage. Un terminal perdu ne
+        compte pas : la base n'y est pour rien. **Une limite** : la passerelle ne dit pas pourquoi elle ne se rouvre
+        pas. Sa relecture ne lit que les positions, par la même lecture que ce passage ; il faudrait donc que le
+        courtier y échoue seul, à chaque passage. À revoir si elle lit un jour autre chose."""
+        reading, causes = self._reading, self._parts.alerts.why_waiting.values()
+        if reading is None:
+            return self._proven and self._parts.failures.base_refused(_BEFORE_ANY_EXIT)
+        if due is None:  # sans position ni ordre, il n'y a rien à fermer ni à annuler
+            return bool(reading.positions or reading.orders) or not reading.orders_whole
+        return gateway_closed and any(cause is not WaitCause.PREVIOUS_UNSETTLED for cause in causes)
+
+    def _causes_of_this_pass(self, due: Collection[DueSince]) -> dict[DueSince, WaitCause]:
+        """La cause gardée est celle du dernier essai. Sans essai à ce passage, elle ne dit plus rien de la base : la
+        durée garde sa valeur, sans avancer. Une décision pas encore écrite se réessaie à chaque lecture."""
+
+        def tried(key: DueSince) -> bool:
+            return key in self._asked if key in due else self._reading is not None
+
+        found = self._parts.alerts.why_waiting
+        return {key: cause if tried(key) else WaitCause.OTHER for key, cause in found.items()}
 
     def _cut_with_nothing_to_close(self, due: tuple[DueExit, ...] | None) -> bool:
         """La base ou la liaison manque : une autre alerte le dit. Elle suffit si le carnet est relu, sans rien de dû,

@@ -11,9 +11,9 @@ si l'avis n'est pas ``ISSUE``.
 - **La liste des ordres ne retient aucune fermeture** (ADR 0058, § 5, point 9) : absente ou incomplète, la fermeture
   part, car elle n'en tire rien. Quota occupé, elle ne se lit pas : elle ne prend ni la place des positions, ni le temps
   de la boucle. Une panne plus large que cette liste, terminal, session ou base, retient encore la fermeture.
-- **La position se reconnaît à ses deux numéros** (``traderia.control.position_identity``) : la fermeture vise le ticket
-  relu, même s'il a changé depuis la décision. Deux positions pour une seule sortie : ``False``, journal critique, rien
-  n'est signé.
+- **La position se reconnaît à son identifiant**, s'il a été lu, sinon à l'un de ses deux numéros
+  (``traderia.control.position_identity``) : la fermeture vise le ticket relu, même s'il a changé depuis la décision.
+  Deux positions pour une seule sortie : ``False``, journal critique, rien n'est signé.
 - **Une position inconnue**, peut-être déjà fermée sous d'autres numéros : ``BookNoter.may_be`` les donne à l'émetteur,
   qui refuse tant que cette première fermeture est sans issue. Celle d'une autre entrée signée n'est pas inconnue
   (``ExitRecovery.positions_read``, à chaque lecture) : elle n'attend rien.
@@ -21,6 +21,9 @@ si l'avis n'est pas ``ISSUE``.
   « aucune commande », qui signerait deux fois ; le passage suivant relit.
 - **Prix** (``price_ready``) : demandé après l'avis et **avant** de signer. ``False``, ou un prix illisible : rien n'est
   signé, la sortie reste due, et le passage suivant redemande. La préparation revérifie de son côté.
+- **Bail** (``lease_ready``) : demandé avant de relire les positions, car la base refuse à un vrai terminal toute
+  lecture sous un bail trop ancien, puis en dernier avant de signer. ``False`` : rien n'est lu ni signé, et la sortie
+  reste due.
 - **Avis** : une alerte de ``next_step`` laisse un journal critique ; un avis autre que ``ISSUE`` ne signe rien et
   rend ``True``. ``RECONCILE`` revient à la réconciliation, jamais à un renvoi.
 - **Signature** : une fermeture entière, sous le motif que porte le carnet ; côté, volume et stop viennent de la
@@ -187,6 +190,7 @@ class SignedExitSender:
         price_ready: Callable[[str], bool] | None = None,
         room: Callable[[], bool] | None = None,
         under_the_stop: Callable[[], ExitIssuing | None] | None = None,
+        lease_ready: Callable[[], bool] | None = None,
         brief: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         """``room`` : ``SendQuota.room``, une place est libre dans le quota. Faux : rien ne se signe, donc aucun échec
@@ -194,6 +198,9 @@ class SignedExitSender:
 
         ``under_the_stop`` : l'émetteur qui cite l'arrêt d'urgence (``ExitIssuer.citing``), relu à chaque fermeture ;
         ``None`` : arrêt levé, ou copie pas encore confirmée. Absent, l'émetteur ordinaire refuse ce motif.
+
+        ``lease_ready`` : ``LeaseInHand.ready``, le bail est prouvé assez récemment pour lire et pour qu'une commande
+        parte. Absent, un passage trop long signe une fermeture qui ne part pas.
 
         ``brief`` : ``QuotaPatience.brief``, exigé d'un vrai terminal. Absent, un quota plein ferait dormir la fermeture
         jusqu'à une minute, pour la seule liste des ordres."""
@@ -209,6 +216,7 @@ class SignedExitSender:
         self._price_ready = price_ready
         self._room = room
         self._under_the_stop = under_the_stop
+        self._lease_ready = lease_ready
         self._brief = brief
 
     def act(self, due: DueExit) -> bool:
@@ -231,10 +239,18 @@ class SignedExitSender:
         ticket = due.position_ticket
         if book is None or ticket is None:  # une annulation d'ordre ne vient pas du carnet
             return False, WaitCause.BASE_DOWN
-        duty = next((d for d in book.open_duties(self._ref) if d.position_ticket == ticket), None)
+        named = due.position_identifier
+        duty = next(
+            (
+                d
+                for d in book.open_duties(self._ref)
+                if d.position_ticket == ticket and named in {None, d.position_identifier}
+            ),
+            None,
+        )
         if duty is None:
             return True, WaitCause.OTHER
-        targets = self._targets()
+        targets = self._no_lease() or self._targets()
         return (False, targets) if isinstance(targets, WaitCause) else self._follow(book, duty, targets)
 
     def _follow(self, book: ExitBook, duty: ExitDuty, targets: _Targets) -> _Try:
@@ -248,10 +264,12 @@ class SignedExitSender:
         if isinstance(step, WaitCause):
             return True, step
         if step is not ExitStep.ISSUE:
-            doubtful = step is ExitStep.DONE and book.doubtful(self._ref, ticket, numbers)
+            doubtful = step is ExitStep.DONE and book.doubtful(
+                self._ref, ticket, numbers, identifier=duty.position_identifier
+            )
             return True, WaitCause.POSITION_DOUBT if doubtful else WaitCause.PREVIOUS_UNSETTLED
         try:
-            held = the_one(duty.numbers, targets.positions)
+            held = the_one(duty.numbers, targets.positions, duty.position_identifier)
         except AmbiguousPositionError:
             _log.critical("runtime.exit_target_ambiguous", account_ref=self._ref, position_ticket=ticket)
             return False, WaitCause.POSITION_DOUBT
@@ -289,7 +307,8 @@ class SignedExitSender:
 
     def _closed(self, book: ExitBook, duty: ExitDuty, held: BrokerPosition, targets: _Targets) -> _Try:
         """Demande, signe et envoie une fermeture entière de cette position ; ``False`` si rien n'a été signé."""
-        others = [r for r in book.reasons(self._ref, duty.position_ticket) if r is not ManagementReason.KILL_SWITCH]
+        reasons = book.reasons(self._ref, duty.position_ticket, identifier=duty.position_identifier)
+        others = [r for r in reasons if r is not ManagementReason.KILL_SWITCH]
         request = ExitRequest(
             account_ref=self._ref,
             reason=next(iter(others), duty.reason),
@@ -307,6 +326,10 @@ class SignedExitSender:
         if status in _LEFT:
             return True, None
         return True, WaitCause.BASE_DOWN if status is None else WaitCause.OTHER
+
+    def _no_lease(self) -> WaitCause | None:
+        """``None`` : le bail est prouvé, ou personne ne le demande ici."""
+        return None if self._lease_ready is None or self._lease_ready() else WaitCause.BASE_SLOW
 
     def _no_price(self, held: BrokerPosition) -> WaitCause | None:
         """``None`` : le prix est prêt, ou personne ne le demande ici."""
@@ -379,11 +402,12 @@ class SignedExitSender:
             _log.critical("runtime.exit_waits_for_the_stop", account_ref=self._ref, position_ticket=held.ticket)
             return WaitCause.OTHER
         try:
-            return issuer.issue(
+            spec = self._spec(held.symbol)  # absente : l'émetteur refuse
+            return self._no_lease() or issuer.issue(  # le bail en dernier : ce qui précède a pu durer
                 request,
                 positions=targets.positions,
                 orders=targets.orders,
-                spec=self._spec(held.symbol),  # absente : l'émetteur refuse
+                spec=spec,
                 positions_as_of=targets.reading.at,
                 now=self._clock.now(),
             )

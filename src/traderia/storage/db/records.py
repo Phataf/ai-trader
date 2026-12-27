@@ -570,6 +570,10 @@ class ContractStore:
         fermeture sans issue sortirait d'une liste bornée. Le ticket se lit dans le contenu signé, revérifié contre son
         empreinte.
 
+        Celles signées sous un ticket que la base connaît pour cet identifiant (``tia.position_tickets``) y sont aussi :
+        une demande faite sous l'ancien ticket trouve la fermeture signée sous le nouveau. Si le numéro donné n'est pas
+        l'identifiant de la position cherchée, l'appelant écarte celles d'un autre ticket.
+
         Prend d'abord un verrou consultatif par compte et ticket, tenu jusqu'à la fin de la transaction fournie : deux
         appelants qui lisent puis écrivent une fermeture du même ticket passent l'un après l'autre, et le second lit ce
         que le premier a validé (instruction distincte du verrou, sous ``READ COMMITTED``)."""
@@ -579,7 +583,9 @@ class ContractStore:
             text(
                 "SELECT payload, payload_sha256 FROM tia.management_commands "
                 "WHERE account_ref = :a AND action IN ('CLOSE', 'PARTIAL_CLOSE') "
-                "AND (payload::jsonb ->> 'position_ticket')::bigint = :t "
+                "AND (payload::jsonb ->> 'position_ticket')::bigint = ANY (ARRAY("
+                "SELECT CAST(:t AS bigint) UNION SELECT position_ticket FROM tia.position_tickets "
+                "WHERE account_ref = :a AND position_identifier = :t)) "
                 "ORDER BY created_at, command_id"
             ),
             {"a": account_ref, "t": position_ticket},

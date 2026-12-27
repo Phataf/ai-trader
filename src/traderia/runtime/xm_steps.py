@@ -276,7 +276,7 @@ class XmAccountSteps:
 
     def watch_exits(self, *, decided: bool) -> None:
         """La seule étape de tous les passages : ce qui retient les entrées s'y dit aussi."""
-        self._parts.exits.watch(decided=decided)
+        self._parts.exits.watch(decided=decided, gateway_closed=not self._parts.gateway.exits_open)
         self._parts.unproven.tell()
         self._parts.numberless.tell()
 

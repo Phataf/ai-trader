@@ -12,8 +12,9 @@ de la vérification signée qui l'engage, ou **aucune capture** (``calendar = No
 cas où une capture fraîche et vide laisserait passer une entrée à tort (ADR 0046, § 4). Sans capture, la lecture des
 faits du Risk Engine n'a pas de calendrier et l'entrée est refusée ; les sorties ne lisent jamais le calendrier.
 
-Il ne transforme en refus que ses propres erreurs typées : toute autre exception remonte, et l'entrée est refusée par
-celui qui appelle. Le motif journalisé ne contient aucun contenu externe (ni nom, ni titre, ni valeur saisie).
+Il ne transforme en refus que ses propres erreurs typées et les lectures que le système refuse : toute autre exception
+remonte, et l'entrée est refusée par celui qui appelle. Le motif journalisé ne contient aucun contenu externe (ni nom,
+ni titre, ni valeur saisie).
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ from traderia.core.contracts.base import ContractModel, Version
 from traderia.core.contracts.documents import MAX_CALENDAR_VERIFICATION_AGE, CalendarVerification, SignedEnvelope
 from traderia.core.contracts.market import (
     CALENDAR_CATEGORY_SCOPE,
+    REGION_CURRENCY,
+    UNSCHEDULED_STATEMENTS,
     CalendarCategory,
     ReleaseImportance,
     ScheduledRelease,
@@ -48,6 +51,21 @@ _log = get_logger(__name__)
 
 PLAUSIBILITY_CATEGORIES: Final = ("US_EMPLOYMENT", "US_CPI", "EA_HICP_FLASH")
 """Catégories mensuelles dont l'absence sur un mois civil couvert rend la liste invraisemblable (ADR 0046, § 8)."""
+RESIDUAL_RISK_ADMITTED: Final = frozenset(
+    {
+        "DE_CPI_PRELIMINARY",
+        "DE_GDP_FLASH",
+        "US_ISM_MANUFACTURING",
+        "US_ISM_SERVICES",
+        "PMI_FLASH_US",
+        "PMI_FLASH_EA",
+        "DE_IFO",
+        "DE_ZEW",
+        UNSCHEDULED_STATEMENTS,
+    }
+)
+"""Les seules catégories qu'une liste peut laisser en risque résiduel (ADR 0046, amendement 1, A1). Toute autre est
+couverte, sinon la liste est refusée. Cette liste ne change que par un amendement."""
 VERIFICATION_SUFFIX: Final = ".json"
 
 
@@ -55,11 +73,14 @@ class CalendarRefusal(StrEnum):
     """Motif typé d'une absence de capture (ADR 0046, § 4)."""
 
     FILE_MISSING = "FILE_MISSING"
+    FILE_UNREADABLE = "FILE_UNREADABLE"
     SCHEMA_INVALID = "SCHEMA_INVALID"
     TABLE_SHA_MISMATCH = "TABLE_SHA_MISMATCH"
     IMPORTANCE_MISMATCH = "IMPORTANCE_MISMATCH"
     TIMEZONE_UNKNOWN = "TIMEZONE_UNKNOWN"
     UTC_MISMATCH = "UTC_MISMATCH"
+    COVERAGE_INSUFFICIENT = "COVERAGE_INSUFFICIENT"
+    SOURCE_MISSING = "SOURCE_MISSING"
     IMPLAUSIBLE = "IMPLAUSIBLE"
     OUT_OF_VALIDITY = "OUT_OF_VALIDITY"
     VERIFICATION_MISSING = "VERIFICATION_MISSING"
@@ -71,7 +92,7 @@ class CalendarRefusal(StrEnum):
 
 
 class CalendarRejectedError(Exception):
-    """Refus typé du producteur : la seule exception qu'il transforme en absence de capture."""
+    """Refus typé du producteur, transformé en absence de capture."""
 
     def __init__(self, refusal: CalendarRefusal, detail: str) -> None:
         super().__init__(f"{refusal}: {detail}")
@@ -102,6 +123,17 @@ class OfficialCalendar:
     verified_at: datetime
     verification_id: UUID
 
+    @property
+    def covered_currencies(self) -> frozenset[str]:
+        """Les devises vraiment suivies : déclarées par la liste, avec au moins une catégorie couverte. Une devise
+        seulement déclarée n'a aucune annonce : son absence d'annonce ne veut rien dire."""
+        followed = {
+            REGION_CURRENCY[CALENDAR_CATEGORY_SCOPE[c.category][1]]
+            for c in self.release_list.coverage
+            if c.status == "COVERED"
+        }
+        return frozenset(followed & set(self.release_list.currencies))
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CalendarOutcome:
@@ -119,6 +151,14 @@ def _read(path: Path) -> bytes:
         return path.read_bytes()
     except FileNotFoundError as exc:
         raise CalendarRejectedError(CalendarRefusal.FILE_MISSING, f"fichier absent : {path.name}") from exc
+    except OSError as exc:
+        raise _unreadable(path) from exc
+
+
+def _unreadable(path: Path) -> CalendarRejectedError:
+    """Un fichier que le système refuse de lire, par exemple pendant une copie ou une analyse antivirus sous Windows :
+    un refus nommé, qui cesse de lui-même à la lecture suivante, jamais une exception qui remonte."""
+    return CalendarRejectedError(CalendarRefusal.FILE_UNREADABLE, f"lecture refusée par le système : {path.name}")
 
 
 def _schema_detail(exc: ValidationError) -> str:
@@ -147,7 +187,7 @@ def parse_release_list(data: bytes) -> ScheduledReleaseList:
     return _parse(data, ScheduledReleaseList, "liste des publications")
 
 
-# --- table, fuseaux, vraisemblance ------------------------------------------------------------------------------------
+# --- table, fuseaux, couverture, vraisemblance ------------------------------------------------------------------------
 
 
 def check_table(release_list: ScheduledReleaseList, table: CalendarImportanceTable, table_sha256: str) -> None:
@@ -204,6 +244,27 @@ def check_times(release_list: ScheduledReleaseList) -> None:
             )
 
 
+def check_coverage(release_list: ScheduledReleaseList) -> None:
+    missing = sorted(
+        entry.category
+        for entry in release_list.coverage
+        if entry.status == "RESIDUAL_RISK" and entry.category not in RESIDUAL_RISK_ADMITTED
+    )
+    if missing:
+        raise CalendarRejectedError(
+            CalendarRefusal.COVERAGE_INSUFFICIENT, f"catégories à couvrir : {', '.join(missing)}"
+        )
+
+
+def check_sources(release_list: ScheduledReleaseList) -> None:
+    """Une catégorie couverte a la page de son producteur. Sinon, la liste la dirait couverte sans que personne ait lu
+    cette page, et la vérification signée, qui nomme les producteurs lus, ne le dirait pas non plus."""
+    needed = {CALENDAR_CATEGORY_SCOPE[c.category][0] for c in release_list.coverage if c.status == "COVERED"}
+    missing = sorted(needed - {source.producer for source in release_list.sources})
+    if missing:
+        raise CalendarRejectedError(CalendarRefusal.SOURCE_MISSING, f"pages à lire et à citer : {', '.join(missing)}")
+
+
 def _full_months(start: datetime, end: datetime) -> Iterable[tuple[datetime, datetime]]:
     month = datetime(start.year, start.month, 1, tzinfo=UTC)
     if month < start:
@@ -237,8 +298,12 @@ def latest_verification(directory: Path, public_keys: Mapping[str, Ed25519Public
     refuser : le dossier ne contient que des documents du propriétaire."""
     if not directory.is_dir():
         raise CalendarRejectedError(CalendarRefusal.VERIFICATION_MISSING, "aucun dossier de vérifications")
+    try:  # ``glob`` tairait un dossier refusé par le système : la vérification passerait pour absente
+        paths = sorted(p for p in directory.iterdir() if p.name.lower().endswith(VERIFICATION_SUFFIX))
+    except OSError as exc:
+        raise _unreadable(directory) from exc
     found: list[CalendarVerification] = []
-    for path in sorted(directory.glob(f"*{VERIFICATION_SUFFIX}")):
+    for path in paths:
         try:
             envelope = SignedEnvelope.model_validate_json(path.read_bytes())
             found.append(open_envelope(envelope, CalendarVerification, public_keys).document)
@@ -246,6 +311,8 @@ def latest_verification(directory: Path, public_keys: Mapping[str, Ed25519Public
             raise CalendarRejectedError(
                 CalendarRefusal.VERIFICATION_INVALID, f"{path.name} : enveloppe illisible ou signature refusée"
             ) from exc
+        except OSError as exc:
+            raise _unreadable(path) from exc
     if not found:
         raise CalendarRejectedError(CalendarRefusal.VERIFICATION_MISSING, "aucune vérification signée")
     return max(found, key=lambda doc: doc.verified_at)
@@ -302,6 +369,8 @@ def load_official_calendar(
         list_sha256, table_sha256 = sha256_hex(list_bytes), sha256_hex(table_bytes)
         check_table(release_list, table, table_sha256)
         check_times(release_list)
+        check_coverage(release_list)
+        check_sources(release_list)
         check_plausible(release_list)
         if not release_list.valid_from <= now <= release_list.valid_until:
             raise CalendarRejectedError(CalendarRefusal.OUT_OF_VALIDITY, "instant hors de la validité de la liste")

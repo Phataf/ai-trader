@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
@@ -67,6 +68,16 @@ def _time_basis(server_ny_offset: int | None) -> TimeBasis:
         raise LabDataError("--server-ny-offset hors plage : un nombre d'heures de -12 à 14") from error
 
 
+def _cut(text: str | None) -> datetime | None:
+    """Date de coupure ; son fuseau est exigé par l'import lui-même."""
+    if text is None:
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError as error:
+        raise LabDataError("--before : date et heure au format ISO 8601, avec fuseau") from error
+
+
 def import_histo_xm_command(
     directory: Annotated[Path, typer.Argument(help="Dossier de la lecture HISTO-XM (manifest.json et CSV).")],
     *,
@@ -83,6 +94,10 @@ def import_histo_xm_command(
         bool, typer.Option("--server-eastern-europe", help="Le serveur est à l'heure d'Europe de l'Est.")
     ] = False,
     timeframe: Annotated[Literal["M15", "M1"], typer.Option("--timeframe")] = "M15",
+    before: Annotated[
+        str | None,
+        typer.Option("--before", help="Ne garder que les barres finies à cette date (à la minute, avec fuseau)."),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Montre l'import sans écrire le catalogue.")] = False,
 ) -> None:
     """Importe une unité d'un dossier HISTO-XM (``--dry-run`` d'abord)."""
@@ -105,6 +120,7 @@ def import_histo_xm_command(
                 time_basis=_time_basis(server_ny_offset),
                 licence=licence,
                 clock=CheckedClock(SystemClock()),
+                before=_cut(before),
             )
     except (LabDataError, ValueError, csv.Error, yaml.YAMLError, OSError) as error:
         typer.echo(f"Refus : {_reason(error)}", err=True)

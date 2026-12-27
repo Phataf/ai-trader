@@ -116,6 +116,11 @@ l'autorisation ; une clé sans plafond est refusée. Les tables en ajout seul re
 et déclencheurs) ; les files et l'état des services sont limités colonne par colonne et ligne par ligne. Second
 verrou du réel : les tables d'ordres et de comptes n'acceptent que `mode = 'DEMO'` et aucune provenance `XM_REAL`.
 
+Sous `tia_exec`, la base coupe une transaction restée inactive plus de 5 secondes : un programme figé ne garde donc pas
+ses verrous. Une base lente n'est pas concernée, car la durée d'une demande ne compte pas. **Ce n'est pas un réglage de
+la base** : chaque programme pose cette limite sur sa propre connexion. Un programme neuf sous ce rôle doit la demander,
+sinon il n'en a aucune.
+
 ### Ouverture du rôle d'écriture du registre des dépenses d'IA (`tia_spend_admin`, E5d)
 
 Ce rôle reste sans connexion. Le propriétaire l'ouvre le temps d'une inscription, et seulement ainsi :
