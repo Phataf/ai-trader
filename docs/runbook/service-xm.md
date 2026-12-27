@@ -46,7 +46,7 @@ sont alors suivies par personne** : les regarder, et fermer à la main ce qui do
 | `TERMINAL` | terminal fermé, lancé deux fois, ou tenu par un autre programme | ouvrir le bon, un seul |
 | `LEASE` | compte inconnu de la base, ou déjà servi par un autre programme | chercher l'autre service avant tout |
 | `CONNECTION` | le terminal ne montre pas le compte attendu, ou ne répond pas | vérifier le compte affiché |
-| `ASSEMBLY` | une pièce obligatoire manque | aucun geste : c'est un défaut du programme |
+| `ASSEMBLY` | une pièce obligatoire manque, ou un compte déclaré en UTC est passé sans contrôle | aucun geste : c'est un défaut du programme |
 
 ## Arrêter
 

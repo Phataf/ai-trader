@@ -277,6 +277,7 @@ class _Assembly:
         self.ground, self.reads, self.session, self.connection = ground, ground.reads, session, connection
         self.control, self.execution, self.keyring = control, execution, keyring
         self.kill_switch, self.alerts, self.rules, self.awaited = kill_switch, alerts, rules, awaited
+        awaited.normalizer.require_source(self.reads)  # ``HeldPositions`` convertit sans connaître la source
         self.clock, self.monotonic = world.clock, world.monotonic
         self.brief: Callable[[], AbstractContextManager[None]] = world.patience.brief
         self.quota = SendQuota(world.limiter, world.patience, monotonic=world.monotonic)
@@ -670,8 +671,8 @@ def assemble(
     world: World,
     awaited: Awaited,
 ) -> AssembledXm:
-    """``ValueError`` si un contrôle d'entrée manque. Rien n'est lu ni écrit ici : la boucle commence au premier
-    passage."""
+    """``ValueError`` si un contrôle d'entrée manque ; ``ClockError`` si l'heure du compte est déclarée en UTC alors que
+    ses lectures ne se disent pas simulées. Rien n'est lu ni écrit ici : la boucle commence au premier passage."""
     return _Assembly(
         ground,
         session=session,

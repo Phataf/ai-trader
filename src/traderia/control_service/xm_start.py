@@ -31,7 +31,7 @@ class StartStep(StrEnum):
     TERMINAL = "TERMINAL"  # réservé, ouvert et seul : rien n'est encore pris en base
     LEASE = "LEASE"  # compte reconnu par la base, puis bail
     CONNECTION = "CONNECTION"  # le terminal montre le compte attendu
-    ASSEMBLY = "ASSEMBLY"  # une pièce obligatoire manque
+    ASSEMBLY = "ASSEMBLY"  # une pièce obligatoire manque, ou l'heure du compte est refusée
 
 
 @dataclass(frozen=True, slots=True)
