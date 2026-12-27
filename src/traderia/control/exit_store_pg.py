@@ -127,6 +127,10 @@ def encode(event: ExitEvent) -> tuple[str, str]:
     """Nature et corps JSON d'un événement ; l'identifiant va dans sa colonne. Corps déterministe : le même événement
     donne le même corps, ce qui rend l'écriture idempotente."""
     body: dict[str, object] = {"account_ref": event.account_ref, "position_ticket": event.position_ticket}
+    if event.position_identifier is not None:
+        body["position_identifier"] = event.position_identifier  # absent, jamais lu : le corps d'avant, à l'identique
+    if isinstance(event, CommandIssued) and event.others:
+        body["others"] = sorted(event.others)
     if isinstance(event, ExitOpened | ReasonAdded):
         body["reason"] = event.reason.value
     elif isinstance(event, CommandIssued):
@@ -146,10 +150,13 @@ def decode(kind: str, body: Any, *, event_id: Any) -> ExitEvent:
         data = body if isinstance(body, dict) else json.loads(body)
         account_ref, ticket, at = _text(data["account_ref"]), _ticket(data["position_ticket"]), _when(data["at"])
         identifier = event_id if isinstance(event_id, UUID) else UUID(str(event_id))
+        noted = data.get("position_identifier")
+        position_identifier = None if noted is None else _ticket(noted)
         if kind == "ExitOpened":
             return ExitOpened(
                 account_ref=account_ref,
                 position_ticket=ticket,
+                position_identifier=position_identifier,
                 reason=ManagementReason(data["reason"]),
                 at=at,
                 event_id=identifier,
@@ -158,6 +165,7 @@ def decode(kind: str, body: Any, *, event_id: Any) -> ExitEvent:
             return ReasonAdded(
                 account_ref=account_ref,
                 position_ticket=ticket,
+                position_identifier=position_identifier,
                 reason=ManagementReason(data["reason"]),
                 at=at,
                 event_id=identifier,
@@ -166,6 +174,8 @@ def decode(kind: str, body: Any, *, event_id: Any) -> ExitEvent:
             return CommandIssued(
                 account_ref=account_ref,
                 position_ticket=ticket,
+                position_identifier=position_identifier,
+                others=frozenset(_ticket(number) for number in data.get("others", ())),
                 command_id=UUID(_text(data["command_id"])),
                 expires_at=_when(data["expires_at"]),
                 at=at,
@@ -175,6 +185,7 @@ def decode(kind: str, body: Any, *, event_id: Any) -> ExitEvent:
             return ExitDone(
                 account_ref=account_ref,
                 position_ticket=ticket,
+                position_identifier=position_identifier,
                 positions_read_at=_when(data["positions_read_at"]),
                 first_reading_id=UUID(_text(data["first_reading_id"])),
                 second_reading_id=UUID(_text(data["second_reading_id"])),

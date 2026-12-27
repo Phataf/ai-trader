@@ -28,8 +28,10 @@ from traderia.core.contracts import (
     QualificationCertificate,
     RealUnlockDocument,
     RearmDocument,
+    RecettePhasePlan,
     SignedEnvelope,
     TradingMode,
+    unsupported_exit_refusals,
 )
 from traderia.core.contracts.documents import MAX_CALENDAR_VERIFICATION_AGE
 from traderia.core.provenance import EnvironmentKind
@@ -75,6 +77,27 @@ def _demo_accounts(mandate: Mandate, environment: EnvironmentKind) -> None:
         raise DocumentRefusedError("base de simulation : un mandat fixe un budget total de perte")
 
 
+def _check_mandate(mandate: Mandate, now: datetime, environment: EnvironmentKind) -> None:
+    if mandate.mode is TradingMode.REAL:
+        ensure_real_trading_unlocked()
+    else:
+        _demo_accounts(mandate, environment)
+    if now >= mandate.valid_until:
+        raise DocumentRefusedError("mandat expiré")  # valid_from futur : mandat en attente, admis
+
+
+def _check_phase_plan(plan: RecettePhasePlan, now: datetime, environment: EnvironmentKind) -> None:
+    if environment is not EnvironmentKind.SIMULATION:
+        if not plan.account_ref.startswith(DEMO_ACCOUNT_PREFIX):
+            raise DocumentRefusedError("un plan de phase ne vise qu'un compte de démo (xm-demo-*)")
+    elif re.fullmatch(SIMULATION_SESSION_PATTERN, plan.account_ref) is None:
+        raise DocumentRefusedError("base de simulation : un plan ne vise qu'un compte de session (sim-sNN)")
+    if now >= plan.valid_until:
+        raise DocumentRefusedError("plan de phase expiré")  # valid_from futur : plan en attente, admis
+    if refusals := unsupported_exit_refusals(plan):
+        raise DocumentRefusedError(" ; ".join(refusals))
+
+
 def check_applicable(
     document: ContractModel, now: datetime, *, environment: EnvironmentKind = EnvironmentKind.OPERATIONAL
 ) -> None:
@@ -85,12 +108,9 @@ def check_applicable(
             ensure_real_trading_unlocked()
             _window(now, document.valid_from, document.valid_until, "déverrouillage du réel")
         case Mandate():
-            if document.mode is TradingMode.REAL:
-                ensure_real_trading_unlocked()
-            else:
-                _demo_accounts(document, environment)
-            if now >= document.valid_until:
-                raise DocumentRefusedError("mandat expiré")  # valid_from futur : mandat en attente, admis
+            _check_mandate(document, now, environment)
+        case RecettePhasePlan():
+            _check_phase_plan(document, now, environment)
         case RearmDocument():
             _window(now, document.issued_at, document.valid_until, "document de réarmement")
         case QualificationCertificate():

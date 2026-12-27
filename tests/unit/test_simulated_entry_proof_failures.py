@@ -453,7 +453,8 @@ class CutBench(Bench):
             return self._called(real)
         if name == "heartbeats":
             return tuple(CutBeat(self, beat) for beat in real)
-        return CutStore(self, name, real)
+        absent = name == "entries" and real is None  # ce banc ne donne pas les numéros d'ordre des entrées
+        return None if absent else CutStore(self, name, real)
 
     def _called(self, real: Callable[[], Any]) -> Callable[[], Any]:
         def call() -> Any:

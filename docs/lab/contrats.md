@@ -83,6 +83,8 @@ scénario majoré, conservés ensemble. p ajusté jamais inférieur au p brut. A
 (type, bornes, pas) ; la taille n'est jamais un composant ; commit complet. `StrategyStatusChange` : naissance en
 `DRAFT` ; le laboratoire propose au plus `LAB_CANDIDATE` ; `DEMO_ADMITTED`, `OFFENSIVE_QUALIFIED` (après admission,
 avec l'empreinte du certificat) et `SUSPENDED` sont des actes du propriétaire ; `RETIRED` est définitif.
+Depuis l'ADR 0036, amendement 1, le registre refuse une admission dont les preuves ne sont pas recevables, même signée,
+et bloque les nouvelles entrées si une preuve tombe ensuite. Le contrat ne change pas.
 
 **Mémoire sans rétroactivité.** `KnowledgeEntry` versionnée ; hors hypothèse, preuves, provenances et
 `evidence_data_until` obligatoires. `usable_at(t)` : révision connue à t et preuves antérieures à t ;

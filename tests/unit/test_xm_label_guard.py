@@ -24,11 +24,20 @@ ALLOWED: dict[str, str] = {
     "contract/test_lab_contracts.py": "validateurs des contrats du laboratoire",
     "contract/test_global_budget_and_portfolio.py": "ExperimentCampaign reste XM_DEMO par contrat",
     "unit/test_provenance_separation.py": "barrières de séparation des provenances",
+    "unit/test_agent_decision_origins.py": (
+        "refus d'une option quand le dossier ou la preuve de l'option vient de l'historique externe : l'autre porte "
+        "XM_DEMO, seule provenance qui fait voir l'oubli de l'une des deux ; objets fictifs en mémoire"
+    ),
     "factories.py": "certificat de qualification : preuves XM seulement, par contrat",
     "integration/test_pg_schema.py": "contraintes de provenance de la base",
     "integration/test_pg_environment.py": "garde de provenance selon le type de la base (ADR 0034 § 3, migration 0003)",
+    "integration/test_pg_part_a_provenance.py": "gardes propres à deux tables (ADR 0048) : étiquette XM refusée",
     "unit/test_lab_data.py": "lecture du magasin filtrée par provenance XM",
     "unit/test_lab_exposures.py": "expositions de données non simulées (ADR 0035 § 2.7)",
+    "unit/test_lab_sealed_days.py": (
+        "jours scellés : un instantané ou un import XM_DEMO est refusé après la période de recherche, provenance "
+        "elle-même ; barres fictives, catalogue temporaire, jamais présentées comme une mesure"
+    ),
     "unit/test_lab_backtest_xm.py": (
         "paramètres d'instrument tirés d'une SymbolSpec XM ; hypothèses déclarées refusées sur historique XM "
         "(plan 2.3, condition 2)"
@@ -41,6 +50,10 @@ ALLOWED: dict[str, str] = {
         "voie exploratoire à coûts déclarés, réservée aux barres XM_DEMO : provenance elle-même ; barres fictives, "
         "objets en mémoire ou dossier temporaire, jamais présentés comme une mesure"
     ),
+    "unit/test_lab_swap_mode_zero.py": (
+        "mode de swap 0, voie à coûts déclarés réservée aux barres XM_DEMO : provenance elle-même ; barres fictives, "
+        "objets en mémoire ou dossier temporaire, jamais présentés comme une mesure"
+    ),
     "unit/test_lab_exploratory_file_xm.py": (
         "rapport exploratoire en fichier, format réservé aux barres XM_DEMO à coûts déclarés : provenance elle-même ; "
         "barres et trades fabriqués, dossier temporaire, jamais présentés comme une mesure"
@@ -50,6 +63,10 @@ ALLOWED: dict[str, str] = {
     "unit/test_provenance_receipt.py": "reçu de provenance XM : un reçu fabriqué ou une étiquette ne prouvent rien",
     "unit/test_market_store_receipts.py": "ligne XM sans reçu valide jamais écrite dans le magasin (jalon 1.5)",
     "integration/test_collect_startup.py": "démarrage de la collecte selon le type d'une vraie base (jalon 1.5)",
+    "integration/test_lab_admission_xm_origin.py": (
+        "règle de la base (migration 0021) : des preuves XM_DEMO sont admises, mêlées au simulé refusées, provenance "
+        "elle-même ; jeu et trades inventés, base jetable, jamais présentés comme une mesure"
+    ),
     "unit/test_risk_provenance.py": (
         "Risk Engine : un prix dont la provenance diffère de l'intention, du mode ou du type de la base est refusé "
         "(jalon 1.6)"
@@ -88,6 +105,10 @@ ALLOWED: dict[str, str] = {
         "porte 2 : le critère de source admet un résultat XM_DEMO et le rapport le dit en tête ; provenance elle-même, "
         "objets en mémoire, jamais écrits (revue de coordination du 2026-12-20)"
     ),
+    "unit/test_lab_admission_guards.py": (
+        "preuves d'une admission : un backtest XM_DEMO passe la porte 2 et l'admission, provenance elle-même ; barres "
+        "fictives, dossier temporaire, jamais présentées comme une mesure"
+    ),
     "unit/test_mt5_d12_origin.py": (
         "rapport D12 : XM_DEMO pour le seul paquet officiel, SIMULATED sinon (D12-1) ; le rapport du test est "
         "fictif et n'est jamais présenté comme une mesure"
@@ -112,6 +133,11 @@ ALLOWED: dict[str, str] = {
         "refus, à la relecture, d'un jeu HISTO-XM XM_DEMO importé avant les contrôles d'import : provenance "
         "elle-même ; barres fictives, catalogue temporaire"
     ),
+    "unit/test_lab_histo_xm_cut.py": (
+        "import HISTO-XM avec une date de coupure : un manifeste fictif aux étiquettes XM_DEMO_LABELS, car C1 à C7 et "
+        "la preuve H1, qui jugent le dossier entier, ne s'appliquent qu'à un jeu XM_DEMO ; provenance elle-même ; "
+        "catalogue temporaire"
+    ),
     "unit/test_cli_lab_import_histo_xm_demo.py": (
         "commande d'import HISTO-XM sur un manifeste XM_DEMO, le chemin de la vraie lecture : admis, puis refusé par "
         "un contrôle ; provenance elle-même ; barres fictives, catalogue temporaire"
@@ -131,6 +157,10 @@ ALLOWED: dict[str, str] = {
     "unit/test_lab_histo_h1_import.py": (
         "import HISTO-XM sous la règle H1 2.0.0 : manifeste aux étiquettes XM_DEMO_LABELS, provenance elle-même ; "
         "barres fictives, catalogue temporaire"
+    ),
+    "unit/test_mt5_clock_sources.py": (
+        "heure d'un compte : une source qui déclare une provenance de XM_ORIGINS n'est datée qu'une fois son écart "
+        "mesuré ; provenance elle-même ; courtier factice, aucune donnée construite sous cette étiquette"
     ),
     "unit/test_notify_order_messages.py": (
         "messages d'ordres : chaque provenance de DEMO_EXECUTION_ORIGINS a son libellé, provenance elle-même ; "

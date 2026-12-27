@@ -5,12 +5,12 @@ Une modification est un déplacement de stop (``MOVE_STOP``). Une fermeture, une
 pas une : la passerelle ne lit pour elles rien de ce module et ne prend jamais son verrou.
 
 L'instant de la dernière modification se lit dans le journal des commandes : celui du dernier ``SENDING`` d'un
-``MOVE_STOP`` du même compte et de la même position, quel que soit son état ensuite (une issue inconnue compte donc
-depuis son envoi). Tout ce qui n'est pas une lecture sûre refuse : intervalle absent, nul, négatif ou d'un autre type ;
-lecture impossible ; instant sans fuseau, d'un autre type ou postérieur à l'horloge. Jamais d'autorisation par le seul
-passage du temps.
+``MOVE_STOP`` du même compte et de la même position, sous tous ses numéros (``position_numbers``), quel que soit son
+état ensuite (une issue inconnue compte donc depuis son envoi). Tout ce qui n'est pas une lecture sûre refuse :
+intervalle absent, nul, négatif ou d'un autre type ; lecture impossible ; instant sans fuseau, d'un autre type ou
+postérieur à l'horloge. Jamais d'autorisation par le seul passage du temps.
 
-La passerelle lit la règle trois fois : avant la préparation ; sous le verrou de (compte, position), juste avant
+La passerelle lit la règle trois fois : avant la préparation ; sous le verrou de (compte, identifiant), juste avant
 d'écrire ``SENDING``, pour que de deux modifications simultanées une seule passe ; après ``SENDING`` et avant tout
 appel au courtier. Le verrou ne vaut que dans un processus : un connecteur par compte (ADR 0003).
 
@@ -59,21 +59,26 @@ class Modifications:
         self._locks: dict[tuple[str, int], threading.Lock] = {}
         self._guard = threading.Lock()
 
-    def lock(self, account_ref: str, position_ticket: int) -> threading.Lock:
+    def lock(self, account_ref: str, position: int) -> threading.Lock:
+        """``position`` : l'identifiant, le même sous tous les tickets."""
         with self._guard:
-            return self._locks.setdefault((account_ref, position_ticket), threading.Lock())
+            return self._locks.setdefault((account_ref, position), threading.Lock())
 
-    def too_soon(self, command: ManagementCommand, now: datetime) -> str:
-        """Motif de refus d'un déplacement de stop, vide s'il peut partir. Ne lève jamais : un doute est un refus."""
+    def too_soon(self, command: ManagementCommand, now: datetime, numbers: frozenset[int] = frozenset()) -> str:
+        """Motif de refus d'un déplacement de stop, vide s'il peut partir. Ne lève jamais : un doute est un refus.
+        ``numbers`` : les autres numéros de la même position (``position_numbers``)."""
         interval = self._interval
         if interval is None:
             return "intervalle de modification illisible dans la politique signée"
         if command.position_ticket is None:
             return "position de la modification inconnue"
-        last, unreadable = self._last(command, command.position_ticket)
-        if unreadable:
-            return unreadable
-        return "" if last is None else _judge(last, now, interval)
+        for number in sorted(numbers | {command.position_ticket}):
+            last, reason = self._last(command, number)
+            if not reason and last is not None:
+                reason = _judge(last, now, interval)
+            if reason:
+                return reason
+        return ""
 
     def _last(self, command: ManagementCommand, ticket: int) -> tuple[datetime | None, str]:
         try:

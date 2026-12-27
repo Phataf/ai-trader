@@ -1806,6 +1806,51 @@ export type IssuedAt5 = string;
 export type LockCommandId = string;
 export type Reason4 = string;
 export type ValidUntil3 = string;
+export type AccountRef17 = string;
+export type CampaignId2 = string;
+export type CampaignLossBudgetUsd = number | string;
+/**
+ * @minItems 4
+ */
+export type Caps = [RecetteCap, RecetteCap, RecetteCap, RecetteCap, ...RecetteCap[]];
+export type Limit = number;
+export type Measure = "TRADE_REQUESTS" | "OPEN_ATTEMPTS" | "OPENS" | "ACCEPTANCE_ORDERS";
+export type Scope2 = "PHASE" | "CAMPAIGN";
+export type ClosingReserveRequests = number;
+export type Horizon = "SCALP" | "INTRADAY";
+export type IssuedAt6 = string;
+export type MandateId9 = string;
+export type MandateVersion6 = number;
+export type MaxCampaignCalendarDays = number;
+export type MaxPhaseTradingDays = number;
+export type MaxPositions1 = 1;
+export type Mode = "DEMO";
+export type PhaseId = string;
+export type PhaseLossBudgetUsd = number | string;
+export type PlanId = string;
+export type PreviousPhaseId = string | null;
+/**
+ * @minItems 1
+ */
+export type Ranks = [RecetteRank, ...RecetteRank[]];
+export type CloseAfterSeconds = number | null;
+export type DistanceTolerancePoints = number;
+export type EstimatedStopRiskUsd = number | string;
+export type ExpectedOutcome = "EXECUTED" | "BROKER_REFUSAL";
+export type Note2 = string | null;
+export type OrderType1 = "MARKET";
+export type Rank = number;
+export type StopDistancePoints = number;
+export type Symbol10 = string;
+export type TargetDistancePoints = number | null;
+export type TightenedStopDistancePoints = number | null;
+export type VolumeLots4 = number | string;
+export type WindowEnd1 = string;
+export type WindowStart1 = string;
+export type SupersedesVersion3 = number | null;
+export type ValidFrom3 = string;
+export type ValidUntil4 = string;
+export type Version5 = number;
 export type AsOf9 = string;
 export type AvailableAt2 = string;
 export type Confidence2 = number | null;
@@ -1820,13 +1865,13 @@ export type ModelVersion = string;
 export type Observations = number;
 export type Reason5 = string;
 export type Regime = string | null;
-export type Scope2 = "SYMBOL" | "ASSET_CLASS" | "UNIVERSE" | "MARKET";
+export type Scope3 = "SYMBOL" | "ASSET_CLASS" | "UNIVERSE" | "MARKET";
 export type StateId = string;
 export type Status6 = "ESTIMATED" | "INSUFFICIENT_DATA";
-export type Symbol10 = string | null;
+export type Symbol11 = string | null;
 export type Timeframe3 = "M1" | "M5" | "M15" | "H1" | "D1";
 export type Universe1 = string | null;
-export type ValidUntil4 = string;
+export type ValidUntil5 = string;
 export type Validation = "EXPERIMENTAL" | "VALIDATED";
 /**
  * @minItems 1
@@ -1836,8 +1881,8 @@ export type DecidedAt2 = string;
 export type DecisionId5 = string;
 export type IntentId4 = string;
 export type LedgerEquityBefore = number | string;
-export type MandateId9 = string;
-export type MandateVersion6 = number;
+export type MandateId10 = string;
+export type MandateVersion7 = number;
 export type MarginRequired = number | string | null;
 export type RiskAmount = number | string | null;
 export type RiskFraction = number | string | null;
@@ -1846,7 +1891,7 @@ export type RiskFraction = number | string | null;
  * via the `definition` "RiskDecisionStatus".
  */
 export type RiskDecisionStatus = "APPROVED" | "REDUCED" | "REJECTED";
-export type VolumeLots4 = number | string | null;
+export type VolumeLots5 = number | string | null;
 export type Category1 =
   | "US_EMPLOYMENT"
   | "US_CPI"
@@ -1938,9 +1983,9 @@ export type RightsNote = string;
 export type SourceKind = "OFFICIAL_SCHEDULE" | "PUBLISHER_SCHEDULE";
 export type TimeZone1 = string;
 export type Untrusted3 = true;
-export type ValidFrom3 = string;
-export type ValidUntil5 = string;
-export type Version5 = string;
+export type ValidFrom4 = string;
+export type ValidUntil6 = string;
+export type Version6 = string;
 export type LongFraction = number | string;
 export type MeasuredAt = string;
 export type Method = string;
@@ -1948,15 +1993,15 @@ export type RecordId5 = string;
 export type SampleSize = number | null;
 export type ShortFraction = number | string | null;
 export type Subject = string;
-export type AccountRef17 = string;
+export type AccountRef18 = string;
 export type MeasuredAtUtc = string;
 export type OffsetSeconds = number;
 export type ServerTimeRaw = number;
-export type AccountRef18 = string;
+export type AccountRef19 = string;
 export type ApproximationNote = string;
 export type CapitalEnd = number | string;
 export type CapitalStart2 = number | string;
-export type MandateId10 = string;
+export type MandateId11 = string;
 export type MaxDrawdownPct = number | string;
 export type PeriodId = string;
 export type ReachedGainPct = number | string;
@@ -1970,7 +2015,8 @@ export type DocType =
   | "RearmDocument"
   | "RealUnlockDocument"
   | "StrategyStatusDecision"
-  | "CalendarVerification";
+  | "CalendarVerification"
+  | "RecettePhasePlan";
 export type DocVersion = number;
 export type EnvelopeVersion = 1;
 export type KeyId2 = string;
@@ -1984,8 +2030,8 @@ export type ReliabilityScore = number | string | null;
 export type SituationsCompared = number;
 export type SourceId1 = string;
 export type TradingDays = number;
-export type WindowEnd1 = string;
-export type WindowStart1 = string;
+export type WindowEnd2 = string;
+export type WindowStart2 = string;
 export type Access = "API" | "WEBSOCKET" | "RSS" | "FILE" | "TERMINAL";
 export type Billing1 = "FREE" | "SUBSCRIPTION" | "USAGE" | "UNKNOWN";
 export type CostMonthlyUsd = number | string;
@@ -2986,12 +3032,12 @@ export type Title3 = string | null;
 export type Untrusted4 = true;
 export type Url = string | null;
 export type Vintage1 = string | null;
-export type AccountRef19 = string;
+export type AccountRef20 = string;
 export type Ask = number | string;
 export type Bid = number | string;
 export type SampledAt = string;
 export type SpreadPoints1 = number;
-export type Symbol11 = string;
+export type Symbol12 = string;
 export type CodeRef1 = string | null;
 /**
  * @minItems 2
@@ -3022,7 +3068,7 @@ export type StopRule = string;
 export type StrategyId4 = string;
 export type TypicalHolding = string;
 export type UniverseRule = string;
-export type Version6 = string;
+export type Version7 = string;
 export type WeekendHolding = boolean;
 export type CertificateRef = string | null;
 export type ChangeId = string;
@@ -3031,20 +3077,20 @@ export type DecidedBy = "LAB_AGENT" | "OWNER";
 export type EvidenceExperimentIds2 = string[];
 export type Reason6 = string;
 export type StrategyId5 = string;
-export type Version7 = string;
+export type Version8 = string;
 export type CertificateRef1 = string | null;
 export type DecisionId6 = string;
 export type EvidenceExperimentIds3 = string[];
-export type IssuedAt6 = string;
+export type IssuedAt7 = string;
 export type PreviousChangeId = string;
 export type Reason7 = string;
-export type Scope3 = "DEMO";
+export type Scope4 = "DEMO";
 export type StrategyId6 = string;
 export type StrategySpecSha256 = string;
-export type ValidFrom4 = string;
-export type ValidUntil6 = string;
-export type Version8 = string;
-export type AccountRef20 = string;
+export type ValidFrom5 = string;
+export type ValidUntil7 = string;
+export type Version9 = string;
+export type AccountRef21 = string;
 export type AssetClass1 =
   "FX_MAJOR" | "FX_MINOR" | "FX_EXOTIC" | "METAL" | "INDEX" | "ENERGY" | "CRYPTO" | "STOCK" | "OTHER";
 /**
@@ -3127,7 +3173,7 @@ export type SwapLong = number | string;
 export type SwapMode = number;
 export type SwapRollover3DaysRaw = number;
 export type SwapShort = number | string;
-export type Symbol12 = string;
+export type Symbol13 = string;
 export type TickSize = number | string;
 export type TickValue = number | string;
 export type TradeMode = number;
@@ -3136,7 +3182,7 @@ export type Visible = boolean;
 export type VolumeMax = number | string;
 export type VolumeMin = number | string;
 export type VolumeStep = number | string;
-export type AccountRef21 = string;
+export type AccountRef22 = string;
 /**
  * Options présentées au propriétaire quand un objectif de rendement est atteint.
  *
@@ -3157,7 +3203,7 @@ export type CapitalReference3 = number | string;
 export type CapitalValue = number | string;
 export type CycleId3 = string;
 export type EventId2 = string;
-export type MandateId11 = string;
+export type MandateId12 = string;
 /**
  * @minItems 1
  */
@@ -3165,16 +3211,16 @@ export type Options1 = [ProfitOption1, ...ProfitOption1[]];
 export type Rationale2 = string;
 export type ThresholdPct = number | string;
 export type UnrealizedValue = number | string;
-export type AccountRef22 = string;
+export type AccountRef23 = string;
 export type Ask1 = number | string;
 export type Bid1 = number | string;
 export type Flags = number;
 export type Last = number | string | null;
-export type Symbol13 = string;
+export type Symbol14 = string;
 export type TimeMsc1 = number;
 export type TimeUtc1 = string;
 export type Volume = number | string | null;
-export type AccountRef23 = string;
+export type AccountRef24 = string;
 export type CreatedAt7 = string;
 export type EntryPrice = number | string | null;
 export type EstimatedWinProbability1 = number | string | null;
@@ -3192,9 +3238,9 @@ export type PendingExpiresAt1 = string | null;
 export type Rationale3 = string;
 export type RequestedRiskFraction = number | string | null;
 export type StopLoss2 = number | string;
-export type Symbol14 = string;
+export type Symbol15 = string;
 export type TakeProfit2 = number | string | null;
-export type AccountRef24 = string;
+export type AccountRef25 = string;
 export type AvgEntryPrice = number | string;
 export type AvgExitPrice = number | string | null;
 export type CloseOrigins = ExecutionOrigin[];
@@ -3210,8 +3256,8 @@ export type Fee1 = number | string;
 export type GrossProfit = number | string;
 export type InitialRiskAmount = number | string;
 export type InitialStopLoss = number | string;
-export type MandateId12 = string;
-export type MandateVersion7 = number;
+export type MandateId13 = string;
+export type MandateVersion8 = number;
 export type NetProfit1 = number | string;
 export type OpenCommandId = string | null;
 export type OpenedAt1 = string;
@@ -3228,7 +3274,7 @@ export type StrategyArtifactSha2561 = string;
 export type StrategyId7 = string;
 export type StrategyVersion4 = string;
 export type Swap2 = number | string;
-export type Symbol15 = string;
+export type Symbol16 = string;
 export type TradeId2 = string;
 /**
  * Politique de capital en fin de cycle : le système propose, le propriétaire décide et agit hors du système.
@@ -3326,6 +3372,7 @@ export interface ContractIndex {
   RateLimitPolicy?: RateLimitPolicy;
   RealUnlockDocument?: RealUnlockDocument;
   RearmDocument?: RearmDocument;
+  RecettePhasePlan?: RecettePhasePlan;
   ReconnectPolicy?: ReconnectPolicy1;
   RegimeState?: RegimeState;
   ReportingSchedule?: ReportingSchedule1;
@@ -5319,6 +5366,70 @@ export interface RearmDocument {
   valid_until: ValidUntil3;
 }
 /**
+ * Plan de phase de recette signé par le propriétaire, rattaché à un mandat (ADR 0049). Une version ne fait que
+ * resserrer la précédente.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "RecettePhasePlan".
+ */
+export interface RecettePhasePlan {
+  account_ref: AccountRef17;
+  campaign_id: CampaignId2;
+  campaign_loss_budget_usd: CampaignLossBudgetUsd;
+  caps: Caps;
+  closing_reserve_requests: ClosingReserveRequests;
+  horizon: Horizon;
+  issued_at: IssuedAt6;
+  mandate_id: MandateId9;
+  mandate_version: MandateVersion6;
+  max_campaign_calendar_days: MaxCampaignCalendarDays;
+  max_phase_trading_days: MaxPhaseTradingDays;
+  max_positions?: MaxPositions1;
+  mode: Mode;
+  phase_id: PhaseId;
+  phase_loss_budget_usd: PhaseLossBudgetUsd;
+  plan_id: PlanId;
+  previous_phase_id?: PreviousPhaseId;
+  ranks: Ranks;
+  supersedes_version?: SupersedesVersion3;
+  valid_from: ValidFrom3;
+  valid_until: ValidUntil4;
+  version: Version5;
+}
+/**
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "RecetteCap".
+ */
+export interface RecetteCap {
+  limit: Limit;
+  measure: Measure;
+  scope: Scope2;
+}
+/**
+ * Une ouverture prévue : consommée une fois, jamais libérée (ADR 0049, § 2). Les distances se comptent en points du
+ * symbole depuis le prix de référence, ``ask`` à l'achat et ``bid`` à la vente (amendement 2).
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "RecetteRank".
+ */
+export interface RecetteRank {
+  close_after_seconds?: CloseAfterSeconds;
+  distance_tolerance_points: DistanceTolerancePoints;
+  estimated_stop_risk_usd: EstimatedStopRiskUsd;
+  expected_outcome: ExpectedOutcome;
+  note?: Note2;
+  order_type: OrderType1;
+  rank: Rank;
+  side: Side;
+  stop_distance_points: StopDistancePoints;
+  symbol: Symbol10;
+  target_distance_points?: TargetDistancePoints;
+  tightened_stop_distance_points?: TightenedStopDistancePoints;
+  volume_lots: VolumeLots4;
+  window_end: WindowEnd1;
+  window_start: WindowStart1;
+}
+/**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "ReconnectPolicy".
  */
@@ -5362,13 +5473,13 @@ export interface RegimeState {
   probabilities?: Probabilities;
   reason?: Reason5;
   regime?: Regime;
-  scope: Scope2;
+  scope: Scope3;
   state_id: StateId;
   status: Status6;
-  symbol?: Symbol10;
+  symbol?: Symbol11;
   timeframe: Timeframe3;
   universe?: Universe1;
-  valid_until: ValidUntil4;
+  valid_until: ValidUntil5;
   validation: Validation;
 }
 export interface Dimensions {
@@ -5396,13 +5507,13 @@ export interface RiskDecision {
   decision_id: DecisionId5;
   intent_id: IntentId4;
   ledger_equity_before: LedgerEquityBefore;
-  mandate_id: MandateId9;
-  mandate_version: MandateVersion6;
+  mandate_id: MandateId10;
+  mandate_version: MandateVersion7;
   margin_required?: MarginRequired;
   risk_amount?: RiskAmount;
   risk_fraction?: RiskFraction;
   status: RiskDecisionStatus;
-  volume_lots?: VolumeLots4;
+  volume_lots?: VolumeLots5;
 }
 /**
  * Publication programmée d'un producteur (ADR 0046, § 2 et 7). Les heures locales sont celles publiées, dans le
@@ -5445,9 +5556,9 @@ export interface ScheduledReleaseList {
   releases?: Releases;
   sources: Sources;
   untrusted?: Untrusted3;
-  valid_from: ValidFrom3;
-  valid_until: ValidUntil5;
-  version: Version5;
+  valid_from: ValidFrom4;
+  valid_until: ValidUntil6;
+  version: Version6;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -5493,7 +5604,7 @@ export interface SentimentReading {
  * via the `definition` "ServerClockSample".
  */
 export interface ServerClockSample {
-  account_ref: AccountRef17;
+  account_ref: AccountRef18;
   measured_at_utc: MeasuredAtUtc;
   offset_seconds: OffsetSeconds;
   server_time_raw: ServerTimeRaw;
@@ -5506,12 +5617,12 @@ export interface ServerClockSample {
  * via the `definition` "ShadowMandateResult".
  */
 export interface ShadowMandateResult {
-  account_ref: AccountRef18;
+  account_ref: AccountRef19;
   approximation_note?: ApproximationNote;
   capital_end: CapitalEnd;
   capital_start: CapitalStart2;
   data_origin: DataOrigin;
-  mandate_id: MandateId10;
+  mandate_id: MandateId11;
   max_drawdown_pct: MaxDrawdownPct;
   period_id: PeriodId;
   reached_gain_pct: ReachedGainPct;
@@ -5522,8 +5633,9 @@ export interface ShadowMandateResult {
  * Enveloppe d'un document signé. ``payload`` est la forme canonique du document (``canonical_value``).
  *
  * Version 2 (ADR 0036) : la liste fermée des types admet ``StrategyStatusDecision``. Version 3 (ADR 0046) : elle
- * admet ``CalendarVerification``. Le format signé ne change pas (``envelope_version`` reste 1) : toute enveloppe
- * déjà signée reste valide et vérifiable telle quelle, sans nouvelle signature.
+ * admet ``CalendarVerification``. Version 4 (ADR 0049) : elle admet ``RecettePhasePlan``. Le format signé ne change
+ * pas (``envelope_version`` reste 1) : toute enveloppe déjà signée reste valide et vérifiable telle quelle, sans
+ * nouvelle signature.
  *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "SignedEnvelope".
@@ -5569,8 +5681,8 @@ export interface SourceContribution {
   situations_compared: SituationsCompared;
   source_id: SourceId1;
   trading_days: TradingDays;
-  window_end: WindowEnd1;
-  window_start: WindowStart1;
+  window_end: WindowEnd2;
+  window_start: WindowStart2;
 }
 /**
  * Déclaration d'un adaptateur : accès, licence, droits, quotas, coûts et secours par type de donnée.
@@ -5642,13 +5754,13 @@ export interface SourceItem {
  * via the `definition` "SpreadSample".
  */
 export interface SpreadSample {
-  account_ref: AccountRef19;
+  account_ref: AccountRef20;
   ask: Ask;
   bid: Bid;
   data_origin: DataOrigin;
   sampled_at: SampledAt;
   spread_points: SpreadPoints1;
-  symbol: Symbol11;
+  symbol: Symbol12;
 }
 /**
  * Version figée d'une stratégie de la bibliothèque. Son statut n'est pas porté ici : il vit dans le journal
@@ -5677,7 +5789,7 @@ export interface StrategySpec {
   strategy_id: StrategyId4;
   typical_holding: TypicalHolding;
   universe_rule: UniverseRule;
-  version: Version6;
+  version: Version7;
   weekend_holding?: WeekendHolding;
 }
 /**
@@ -5730,7 +5842,7 @@ export interface StrategyStatusChange {
   reason: Reason6;
   strategy_id: StrategyId5;
   to_status: ValidationStatus;
-  version: Version7;
+  version: Version8;
 }
 /**
  * Décision du propriétaire sur le statut d'une version exacte de stratégie, signée par sa clé (ADR 0036).
@@ -5754,16 +5866,16 @@ export interface StrategyStatusDecision {
   decision_id: DecisionId6;
   evidence_experiment_ids?: EvidenceExperimentIds3;
   from_status: ValidationStatus;
-  issued_at: IssuedAt6;
+  issued_at: IssuedAt7;
   previous_change_id: PreviousChangeId;
   reason: Reason7;
-  scope?: Scope3;
+  scope?: Scope4;
   strategy_id: StrategyId6;
   strategy_spec_sha256: StrategySpecSha256;
   to_status: ValidationStatus;
-  valid_from: ValidFrom4;
-  valid_until: ValidUntil6;
-  version: Version8;
+  valid_from: ValidFrom5;
+  valid_until: ValidUntil7;
+  version: Version9;
 }
 /**
  * Caractéristiques d'un symbole lues dans MT5 (``symbol_info`` ; séances exportées par le gardien), relevées chaque
@@ -5774,7 +5886,7 @@ export interface StrategyStatusDecision {
  * via the `definition` "SymbolSpec".
  */
 export interface SymbolSpec {
-  account_ref: AccountRef20;
+  account_ref: AccountRef21;
   asset_class?: AssetClass1;
   calc_mode: CalcMode;
   calc_mode_raw: CalcModeRaw;
@@ -5809,7 +5921,7 @@ export interface SymbolSpec {
   swap_rollover3days_raw: SwapRollover3DaysRaw;
   swap_short: SwapShort;
   swap_triple_day: Weekday;
-  symbol: Symbol12;
+  symbol: Symbol13;
   tick_size: TickSize;
   tick_value: TickValue;
   trade_mode: TradeMode;
@@ -5840,7 +5952,7 @@ export interface TradingSession {
  * via the `definition` "TargetEvent".
  */
 export interface TargetEvent {
-  account_ref: AccountRef21;
+  account_ref: AccountRef22;
   applied_action: ProfitOption1;
   at: At;
   balance_value: BalanceValue;
@@ -5848,7 +5960,7 @@ export interface TargetEvent {
   capital_value: CapitalValue;
   cycle_id: CycleId3;
   event_id: EventId2;
-  mandate_id: MandateId11;
+  mandate_id: MandateId12;
   options: Options1;
   rationale: Rationale2;
   recommended?: ProfitOption1 | null;
@@ -5860,13 +5972,13 @@ export interface TargetEvent {
  * via the `definition` "Tick".
  */
 export interface Tick {
-  account_ref: AccountRef22;
+  account_ref: AccountRef23;
   ask: Ask1;
   bid: Bid1;
   data_origin: DataOrigin;
   flags: Flags;
   last?: Last;
-  symbol: Symbol13;
+  symbol: Symbol14;
   time_msc: TimeMsc1;
   time_utc: TimeUtc1;
   volume?: Volume;
@@ -5878,7 +5990,7 @@ export interface Tick {
  * via the `definition` "TradeIntent".
  */
 export interface TradeIntent {
-  account_ref: AccountRef23;
+  account_ref: AccountRef24;
   created_at: CreatedAt7;
   data_origin: DataOrigin;
   entry_price?: EntryPrice;
@@ -5895,7 +6007,7 @@ export interface TradeIntent {
   side: Side;
   source: StrategyRef;
   stop_loss: StopLoss2;
-  symbol: Symbol14;
+  symbol: Symbol15;
   take_profit?: TakeProfit2;
 }
 /**
@@ -5906,7 +6018,7 @@ export interface TradeIntent {
  * via the `definition` "TradeRecord".
  */
 export interface TradeRecord {
-  account_ref: AccountRef24;
+  account_ref: AccountRef25;
   approach: Approach;
   avg_entry_price: AvgEntryPrice;
   avg_exit_price?: AvgExitPrice;
@@ -5921,8 +6033,8 @@ export interface TradeRecord {
   gross_profit?: GrossProfit;
   initial_risk_amount: InitialRiskAmount;
   initial_stop_loss: InitialStopLoss;
-  mandate_id: MandateId12;
-  mandate_version: MandateVersion7;
+  mandate_id: MandateId13;
+  mandate_version: MandateVersion8;
   mode: TradingMode;
   net_profit?: NetProfit1;
   open_command_id?: OpenCommandId;
@@ -5937,6 +6049,6 @@ export interface TradeRecord {
   strategy_id: StrategyId7;
   strategy_version: StrategyVersion4;
   swap?: Swap2;
-  symbol: Symbol15;
+  symbol: Symbol16;
   trade_id: TradeId2;
 }

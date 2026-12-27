@@ -445,6 +445,15 @@ def _insert(connection: Connection, table: str, values: Mapping[str, Any], key: 
     return row is not None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PositionTickets:
+    """Numéros sous lesquels la base connaît une position. ``shared`` : elle connaît aussi son ticket actuel sous un
+    autre identifiant, qui est alors dans ``numbers``."""
+
+    numbers: frozenset[int]
+    shared: bool
+
+
 class ContractStore:
     """Écriture et lecture des contrats. Le moteur porte le rôle de service ; la base refuse ce que le rôle n'a pas
     le droit d'écrire (moindre privilège), même si l'appelant se trompe."""
@@ -561,6 +570,10 @@ class ContractStore:
         fermeture sans issue sortirait d'une liste bornée. Le ticket se lit dans le contenu signé, revérifié contre son
         empreinte.
 
+        Celles signées sous un ticket que la base connaît pour cet identifiant (``tia.position_tickets``) y sont aussi :
+        une demande faite sous l'ancien ticket trouve la fermeture signée sous le nouveau. Si le numéro donné n'est pas
+        l'identifiant de la position cherchée, l'appelant écarte celles d'un autre ticket.
+
         Prend d'abord un verrou consultatif par compte et ticket, tenu jusqu'à la fin de la transaction fournie : deux
         appelants qui lisent puis écrivent une fermeture du même ticket passent l'un après l'autre, et le second lit ce
         que le premier a validé (instruction distincte du verrou, sous ``READ COMMITTED``)."""
@@ -570,12 +583,43 @@ class ContractStore:
             text(
                 "SELECT payload, payload_sha256 FROM tia.management_commands "
                 "WHERE account_ref = :a AND action IN ('CLOSE', 'PARTIAL_CLOSE') "
-                "AND (payload::jsonb ->> 'position_ticket')::bigint = :t "
+                "AND (payload::jsonb ->> 'position_ticket')::bigint = ANY (ARRAY("
+                "SELECT CAST(:t AS bigint) UNION SELECT position_ticket FROM tia.position_tickets "
+                "WHERE account_ref = :a AND position_identifier = :t)) "
                 "ORDER BY created_at, command_id"
             ),
             {"a": account_ref, "t": position_ticket},
         ).all()
         return tuple(_load(ManagementCommand, row.payload, row.payload_sha256, "management_commands") for row in rows)
+
+    def position_tickets(
+        self, account_ref: str, position_identifier: int, position_ticket: int, *, connection: Connection
+    ) -> PositionTickets:
+        """Retient que cette position porte aujourd'hui ce ticket, et rend tous ses numéros connus de la base (ADR 0048,
+        amendement 2). À n'appeler que si les deux numéros diffèrent, sous le verrou de l'identifiant
+        (``position_closes``). S'écrit dans la transaction fournie, donc avec la commande signée ou pas du tout.
+
+        Un ticket déjà écrit pour une autre position ne retient aucune sortie : les deux paires se gardent, et
+        ``shared`` le dit à l'appelant, qui alerte."""
+        given = {"a": account_ref, "t": position_ticket, "i": position_identifier}
+        connection.execute(
+            text(
+                "INSERT INTO tia.position_tickets (account_ref, position_ticket, position_identifier) "
+                "VALUES (:a, :t, :i) ON CONFLICT (account_ref, position_ticket, position_identifier) DO NOTHING"
+            ),
+            given,
+        )
+        rows = connection.execute(
+            text(
+                "SELECT position_ticket, position_identifier FROM tia.position_tickets "
+                "WHERE account_ref = :a AND (position_identifier = :i OR position_ticket = :t)"
+            ),
+            given,
+        ).all()
+        return PositionTickets(
+            numbers=frozenset(int(number) for row in rows for number in (row.position_ticket, row.position_identifier)),
+            shared=any(int(row.position_identifier) != position_identifier for row in rows),
+        )
 
     def intent_history(self, account_ref: str, *, since: datetime, now: datetime) -> IntentRecords:
         """Intentions du compte créées depuis ``since`` **ou** encore valables à ``now``, dans l'ordre de création, et
