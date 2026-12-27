@@ -368,14 +368,19 @@ class ExitIssuer:
         self, account_ref: str, held: PositionNumbers, read: frozenset[PositionNumbers], *, connection: Connection
     ) -> tuple[ManagementCommand, ...]:
         """Les fermetures signées pour cette position sous tous ses numéros, dans l'ordre de leur date signée. Le verrou
-        de l'identifiant se prend le premier : deux demandes sous deux tickets s'attendent."""
+        de l'identifiant se prend le premier : deux demandes sous deux tickets s'attendent.
+
+        Pour l'identifiant, la base rend aussi les fermetures signées sous les autres tickets connus : elles comptent
+        toutes, même si la position lue ne montre aucun changement. Pour un autre numéro, seules comptent celles signées
+        sous lui : il est peut-être l'identifiant d'une autre position, dont les fermetures ne retiennent rien ici."""
         found, sought = dict[UUID, ManagementCommand](), set[int]()
 
         def seek(numbers: frozenset[int]) -> None:
             for number in sorted(numbers - sought):
                 sought.add(number)
                 closes = self._store.position_closes(account_ref, number, connection=connection)
-                found.update({command.command_id: command for command in closes})
+                whole = number == held.identifier
+                found.update({c.command_id: c for c in closes if whole or c.position_ticket == number})
 
         seek(frozenset({held.identifier}))
         if held.renumbered:
