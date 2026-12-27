@@ -456,6 +456,10 @@ def write_lines(path: str, worst: Synchronized[float], reads: Synchronized[int],
     until = time.monotonic() + 30
     with Path(path).open("ab", buffering=0) as opened:
         while (written.value < LINES or reads.value < READS) and time.monotonic() < until:
+            # En avance sur le lecteur, il ralentit sans jamais s'arrêter. Sinon, là où une ligne coûte plus cher à lire
+            # qu'à écrire, chaque lecture en trouve plus que la précédente, et leur nombre n'est jamais atteint.
+            if written.value >= (reads.value + 1) * LINES // READS:
+                time.sleep(0.001)
             begun = time.perf_counter()
             opened.write(line)
             worst.value = max(worst.value, time.perf_counter() - begun)
@@ -463,15 +467,17 @@ def write_lines(path: str, worst: Synchronized[float], reads: Synchronized[int],
 
 
 def test_reading_never_blocks_the_program_that_writes(log: Log) -> None:
-    """Un vrai second processus écrit pendant que celui-ci lit sans arrêt."""
+    """Un vrai second processus écrit pendant que celui-ci lit sans arrêt. Une lecture ne compte que si une ligne s'est
+    écrite pendant elle."""
     context = multiprocessing.get_context("spawn")
     worst, reads, written = context.Value("d", 0.0), context.Value("i", 0), context.Value("i", 0)
     writer = context.Process(target=write_lines, args=(str(log.path), worst, reads, written))
     writer.start()
     until = time.monotonic() + 60
     while writer.is_alive() and time.monotonic() < until:
+        before = written.value
         assert log.told() == []
-        reads.value += log.path.stat().st_size > 0
+        reads.value += written.value > before
     writer.join(timeout=10)
     assert writer.exitcode == 0 and reads.value >= READS and written.value >= LINES
     assert log.told() == [] and log.path.read_bytes().count(b"\n") == written.value

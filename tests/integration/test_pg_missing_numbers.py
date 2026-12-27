@@ -37,7 +37,7 @@ def account() -> str:
 def test_only_executed_entries_without_a_number_are_listed(db: PgTestDatabase, account: str) -> None:
     the_journal = journal(db, account)
     expected: dict[uuid.UUID, CommandStatus] = {}
-    for last in (S.SENT, S.FILLED, S.PARTIALLY_FILLED, S.UNKNOWN, S.REJECTED):
+    for last in (S.SENT, S.FILLED, S.PARTIALLY_FILLED, S.REJECTED):
         command = ordered(db, account)
         the_journal.through(command, S.SENDING, last)
         if last in (S.SENT, S.FILLED, S.PARTIALLY_FILLED):
@@ -47,6 +47,7 @@ def test_only_executed_entries_without_a_number_are_listed(db: PgTestDatabase, a
     the_journal.through(numbered, S.SENDING)
     assert the_journal.move_entry(numbered.command_id, S.SENDING, S.SENT, "courtier", report(numbered, 71))
     the_journal.through(closed(db, account), S.SENDING, S.FILLED)  # une sortie n'a aucun numéro à garder
+    the_journal.through(ordered(db, account), S.SENDING, S.UNKNOWN)  # la dernière : elle retient toute autre entrée
     other = f"{account}-b"
     journal(db, other).through(ordered(db, other), S.SENDING, S.FILLED)
     found = the_journal.executed_without_number()
