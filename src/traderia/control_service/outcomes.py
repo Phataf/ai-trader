@@ -42,6 +42,7 @@ class NotJudgedCode(StrEnum):
     )
     RISK_INPUT_UNKNOWN = "RISK_INPUT_UNKNOWN"  # cause : ``RiskInputCode``
     ORDER_TYPE_NOT_SIMULATED = "ORDER_TYPE_NOT_SIMULATED"  # service simulé : ouvertures au marché seulement
+    ORDER_TYPE_NOT_HANDLED = "ORDER_TYPE_NOT_HANDLED"  # service XM : idem, aucune autre entrée ne sait se relire
     DECISIONS_MISMATCH = (
         "DECISIONS_MISMATCH"  # décisions d'une autre intention, ou compte qui n'est pas celui du service
     )

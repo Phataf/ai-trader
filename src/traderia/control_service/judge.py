@@ -35,7 +35,8 @@ from traderia.control.risk.assemble import (
     StrategyReading,
     risk_context,
 )
-from traderia.control.risk.engine import RiskEngine, RiskInputUnavailableError
+from traderia.control.risk.engine import DEFAULT_SETTINGS, RiskEngine, RiskInputUnavailableError
+from traderia.control.risk.rules import RiskSettings
 from traderia.control_service.gathering import need, read
 from traderia.control_service.ledger import LedgerFacts
 from traderia.control_service.outcomes import (
@@ -68,10 +69,23 @@ _NO_SYMBOL: Final = SymbolFacts(spec=None, tick=None, margins=None)
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JudgeSettings:
-    """Donnés par la configuration : aucun n'a de valeur par défaut."""
+    """Donnés par la configuration.
+
+    ``risk`` : **le même objet** que celui des fermetures du mandat (``MandateExits``). Sinon, une heure réglée plus tôt
+    le vendredi fermerait les positions et laisserait encore entrer. ``None`` vaut les réglages par défaut, **en
+    simulation seulement** ; ailleurs, l'oubli refuse la construction."""
 
     environment: EnvironmentKind
     policy: RateLimitPolicy
+    risk: RiskSettings | None = None
+
+    def __post_init__(self) -> None:
+        if self.risk is None and self.environment is not EnvironmentKind.SIMULATION:
+            raise ValueError("réglages du risque non donnés : les entrées ne suivraient pas ceux des fermetures")
+
+    @property
+    def risk_settings(self) -> RiskSettings:
+        return DEFAULT_SETTINGS if self.risk is None else self.risk
 
 
 class EntryJudge:
@@ -107,6 +121,11 @@ class EntryJudge:
         self._risk = RiskEngine()
         self._compliance = ComplianceEngine(budget=budget)
         self.log = JudgementLog()
+
+    @property
+    def risk_settings(self) -> RiskSettings:
+        """Ceux que chaque jugement emploie : un assemblage les compare à ceux des fermetures."""
+        return self._settings.risk_settings
 
     def judge(self, intent: TradeIntent) -> Judgement:
         result: Judgement
@@ -192,6 +211,7 @@ class EntryJudge:
                 now=now,
                 environment=self._settings.environment,
                 limits=limits,
+                settings=self._settings.risk_settings,
             )
             risk = self._risk.evaluate(intent, context)
         except RiskInputUnavailableError as error:

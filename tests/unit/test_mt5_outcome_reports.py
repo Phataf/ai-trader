@@ -317,6 +317,20 @@ def test_a_report_still_malformed_never_holds_the_outcome_for_ever() -> None:
     assert told(logs) == ["outcome_report.malformed"]
 
 
+def test_an_order_executed_without_its_stop_is_settled_and_said() -> None:
+    """L'exécution est réelle : la nier laisserait l'issue inconnue, sans protéger personne."""
+    bare = replace(candidate(7), order=opening(7, stop_loss=None))
+    sent = entry()
+    world = World(sent, status=S.UNKNOWN)
+    journal = Journal(world)
+    with capture_logs() as logs:
+        assert dispatcher(world, journal).settle(sent, found(R.FILLED, bare)) is S.FILLED
+    assert [row.order_ticket for row in journal.rows] == [7]
+    assert [(log["event"], log["command_id"]) for log in logs if log["log_level"] == "critical"] == [
+        ("outcome_report.stop_missing", str(sent.command_id))
+    ]
+
+
 def test_a_second_number_for_the_same_entry_is_refused() -> None:
     """Le courtier avait nommé l'ordre 1, la relecture en trouve un autre : le premier reste, et l'alerte part."""
     sent = entry()

@@ -8,12 +8,16 @@
   et alerte (une par pause).
 - Erreur PERMANENTE (identifiants refusés, compte non conforme, code inconnu) : ARRÊT, aucune nouvelle tentative
   jusqu'à ``resume()`` décidé par un humain.
-- Toute connexion réussie revérifie le compte (``Mt5Broker.connect``). Une réconciliation est exigée avant tout
+- Toute connexion réussie revérifie le compte (``connect``). Une réconciliation est exigée avant tout
   nouvel ordre au démarrage du processus (l'état du courtier y est inconnu : une issue du processus précédent a pu
   rester en suspens) et après chaque reconnexion (``reconciliation_required``).
 - Les tentatives sont consignées AVANT d'être faites dans le journal des budgets (``BudgetJournal``), relu au
   démarrage : une boucle de redémarrages du processus ne contourne ni l'attente ni la pause. Journal illisible : on
   suppose la fenêtre de dix minutes pleine (pause et alerte).
+
+``SupervisedSession`` et ``SupervisedAccount`` disent tout ce que la surveillance demande à un courtier et à un compte.
+Ce module n'importe donc pas l'adaptateur réel : le service XM en développement l'emploie avec le courtier factice
+(ADR 0058, § 3).
 """
 
 from __future__ import annotations
@@ -24,13 +28,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Protocol
 
 from traderia.core.contracts.compliance import ReconnectPolicy
-from traderia.core.ports import BrokerConnectionError, SecretStore
+from traderia.core.ports import BrokerConnectionError, SecretStore, SecretValue
 from traderia.observability.logging import get_logger
 
-from .accounts import DemoAccountConfig
-from .adapter import Mt5Broker
 from .errors import ErrorKind
 from .rate_limit import BudgetJournal, BudgetJournalError, restored_ages
 
@@ -38,6 +41,39 @@ _log = get_logger(__name__)
 
 WINDOW_SECONDS = 600.0
 CONNECT_KEY = "session:connect"
+
+
+class SupervisedSession(Protocol):
+    @property
+    def session_open(self) -> bool: ...
+
+    @property
+    def verified(self) -> bool: ...
+
+    def connect(self, login: int, server: str, password: SecretValue) -> None:
+        """Ouvre la session et vérifie le compte. ``BrokerConnectionError`` sinon ; son ``kind`` dit si une nouvelle
+        tentative est permise, et sans lui elle ne l'est pas."""
+        ...
+
+    def mark_lost(self) -> None:
+        """Le terminal ne répond plus : la session est tenue pour perdue jusqu'à la prochaine connexion vérifiée."""
+        ...
+
+
+class SupervisedAccount(Protocol):
+    @property
+    def account_ref(self) -> str: ...
+
+    @property
+    def login(self) -> int: ...
+
+    @property
+    def server(self) -> str: ...
+
+    @property
+    def secret_ref(self) -> str: ...
+
+    def require_filled(self) -> SupervisedAccount: ...
 
 
 class SessionState(StrEnum):
@@ -97,8 +133,8 @@ class SessionSupervisor:
 
     def __init__(
         self,
-        broker: Mt5Broker,
-        account: DemoAccountConfig,
+        broker: SupervisedSession,
+        account: SupervisedAccount,
         secrets: SecretStore,
         policy: ReconnectPolicy,
         *,

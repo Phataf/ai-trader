@@ -10,6 +10,9 @@ par numéro d'ordre), on confronte :
 - le commentaire : exact, tronqué par le serveur (préfixe d'au moins ``MIN_COMMENT_PREFIX`` caractères), prolongé, ou
   modifié/effacé (sans valeur de preuve) ; un commentaire d'une AUTRE commande du système exclut le candidat ;
 - le symbole, le type d'ordre, le volume demandé, le stop, le numéro magique (filtre de lecture) ;
+- pour une fermeture dont la position est connue, l'identifiant de position de ses transactions : une transaction d'une
+  autre position, ou qui ouvre, n'est pas la sienne. Si rien d'autre n'écartait ce candidat, le motif le dit
+  (``ONLY_ANOTHER_POSITION``) : « aucune trace » tairait ce qui a été vu ;
 - la nouveauté du ticket (absent de l'instantané pris avant l'envoi) et son heure (fenêtre consultée).
 
 Un candidat est CONFIRMÉ par le ticket connu, ou par le commentaire corroboré par les attributs ; il est PROBABLE sur
@@ -105,11 +108,17 @@ class ReconcileQuery:
     stop_loss: Decimal | None = None
     known_order_ticket: int | None = None  # tiré d'une réponse partielle, s'il y en a une
     known_deal_ticket: int | None = None
-    tickets_before: frozenset[int] = frozenset()  # tickets d'ordres et de positions vus avant l'envoi
+    tickets_before: frozenset[int] | None = frozenset()
+    """Numéros des ordres et des positions du compte juste avant l'envoi. ``None`` : liste absente (sortie, commande
+    ancienne) ; ce n'est pas une liste vide, qui prouve que rien n'était ouvert."""
+    position_identifiers: frozenset[int] | None = None
+    """Pour une fermeture : tout identifiant que la position visée peut porter. ``None`` : inconnu, rien ne s'écarte."""
 
     def __post_init__(self) -> None:
         if not self.comment.startswith(COMMENT_PREFIX) or self.window_end <= self.window_start or self.volume <= 0:
             raise ValueError("commentaire du système, fenêtre [début, fin) non vide et volume positif")
+        if self.position_identifiers is not None and (self.order_type is not None or not self.position_identifiers):
+            raise ValueError("identifiants de position : pour une fermeture seulement, et jamais vides")
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +204,12 @@ def _attributes(
         side_raw = int(DealTypeRaw.BUY if query.order_type.side is Side.BUY else DealTypeRaw.SELL)
         same = all(d.entry_raw == int(DealEntryRaw.IN) and d.type_raw == side_raw for d in deals)
         _check(evidence, conflicts, same, "DEAL_DIRECTION")
+    if query.position_identifiers is not None and deals:
+        closing = all(d.entry_raw != int(DealEntryRaw.IN) for d in deals)
+        _check(evidence, conflicts, closing, "DEAL_DIRECTION")
+        told = {d.position_ticket for d in deals}  # l'identifiant, jamais le ticket ; ``None`` ne prouve rien
+        if None not in told and (told <= query.position_identifiers or told.isdisjoint(query.position_identifiers)):
+            _check(evidence, conflicts, told <= query.position_identifiers, "POSITION")
     if sum((d.volume for d in deals), Decimal(0)) > query.volume:
         conflicts.append("FILLED_ABOVE_REQUEST")
     times = [d.time_msc for d in deals]
@@ -221,13 +236,18 @@ def _assess(
         query.known_deal_ticket is not None and any(d.ticket == query.known_deal_ticket for d in deals)
     )
     evidence, conflicts = _attributes(query, order, deals, position)
+    if query.position_identifiers is not None and ticket in query.position_identifiers:
+        conflicts.append("OPENING_ORDER")  # l'ordre qui a ouvert la position : l'identifiant est son numéro
     evidence += ["KNOWN_TICKET"] if ticket_known else []
     evidence += [f"COMMENT_{comment_match}"] if strong else []
-    evidence += ["NEW_TICKET"] if ticket not in query.tickets_before else []
+    before = query.tickets_before
+    already_there = before is not None and ticket in before
+    if not already_there:
+        evidence.append("TICKETS_BEFORE_UNKNOWN" if before is None else "NEW_TICKET")
     confidence: Confidence | None = None
     if ticket_known or strong:
         confidence = Confidence.CONFIRMED  # une contradiction éventuelle rendra le résultat AMBIGUOUS
-    elif comment_match is CommentMatch.NONE and not conflicts and {"NEW_TICKET", "IN_WINDOW"} <= set(evidence):
+    elif comment_match is CommentMatch.NONE and not conflicts and not already_there and "IN_WINDOW" in evidence:
         confidence = Confidence.PROBABLE if (order is not None or deals) else None
     return Candidate(
         order_ticket=ticket,
@@ -250,6 +270,12 @@ def _late_history(match: Candidate) -> str | None:
         unseen = order.state is OrderState.FILLED and not match.deals
         return "ORDER_DONE_WITHOUT_DEALS" if unseen else "DEALS_DISAGREE_WITH_ORDER"
     return "POSITION_WITHOUT_DEALS" if match.position is not None and not match.deals else None
+
+
+def _only_elsewhere(seen: Candidate) -> bool:
+    """Sans l'identifiant de sa position, ce candidat aurait convenu."""
+    alone = seen.conflicts == ("POSITION_MISMATCH",) and seen.comment_match is CommentMatch.NONE
+    return alone and "IN_WINDOW" in seen.evidence
 
 
 def _without_fill(order: BrokerOrder | None) -> tuple[ReconcileStatus, bool, tuple[str, ...]]:
@@ -287,7 +313,8 @@ def reconcile(port: TradeHistoryReader, query: ReconcileQuery) -> ReconcileResul
     candidates = tuple(_assess(query, ticket, *parts) for ticket, parts in sorted(groups.items()))
     matched = tuple(c for c in candidates if c.confidence is not None)
     if not matched:
-        return ReconcileResult(ReconcileStatus.NO_TRACE, query, candidates=candidates)
+        elsewhere = ("ONLY_ANOTHER_POSITION",) if any(map(_only_elsewhere, candidates)) else ()
+        return ReconcileResult(ReconcileStatus.NO_TRACE, query, reasons=elsewhere, candidates=candidates)
     if len(matched) > 1:
         several = ("SEVERAL_CANDIDATES",)
         return ReconcileResult(ReconcileStatus.AMBIGUOUS, query, matched, several, candidates=candidates)
@@ -316,7 +343,8 @@ def reconcile(port: TradeHistoryReader, query: ReconcileQuery) -> ReconcileResul
 #   encore ouvert garde l'entrée ouverte et bloquante ; on relit plus tard, rien n'est renvoyé (ADR 0045) ;
 # - INCOMPLETE, NO_TRACE : reste ouverte, relire plus tard ; une absence de trace ne prouve jamais une absence
 #   d'exécution, aucun délai ne la transforme en « non transmis ». Si l'historique ne se complète jamais, l'entrée reste
-#   ``UNKNOWN`` sans fin : les entrées attendent, les sorties partent ;
+#   ``UNKNOWN`` sans fin : les entrées attendent, les sorties partent. Exception : si c'est une fermeture qui reste sans
+#   issue, aucune seconde ne part sur sa position, dont le stop reste chez le courtier ;
 # - PROBABLE, AMBIGUOUS : reste ouverte et attend une décision humaine explicite (``OwnerResolution``), auditée, qui
 #   désigne le ticket retenu parmi les candidats observés et la preuve consultée.
 # ------------------------------------------------------------------------------------------------------------------

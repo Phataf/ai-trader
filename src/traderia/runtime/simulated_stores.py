@@ -57,7 +57,7 @@ from traderia.storage.db.settings import DatabaseSettings
 from traderia.storage.db.signed_entries import PgSignedEntries
 from traderia.storage.db.simulation_lock import SimulationLock
 from traderia.storage.db.simulation_records import SimulationRecords
-from traderia.storage.db.streams import PgChainedStream
+from traderia.storage.db.streams import SERVICE_RETRIES, PgChainedStream
 from traderia.storage.db.visibility import hidden_contract_tables
 
 from .control_facts import IntentRecordsSource
@@ -209,7 +209,9 @@ def pg_stores(control: Engine, execution: Engine, settings: DatabaseSettings, cl
         exits=PgExitDutyStore(control),
         execution=ContractStore(execution),
         entries=PgSignedEntries(control),
-        audit=AuditLog(PgChainedStream(control, "audit_events", "services.audit"), clock, actor="control"),
+        audit=AuditLog(
+            PgChainedStream(control, "audit_events", "services.audit", retries=SERVICE_RETRIES), clock, actor="control"
+        ),
         verify=partial(verify_database, control),
         hidden_tables=partial(hidden_contract_tables, control),
         heartbeats=(ServiceHeartbeat(control), ServiceHeartbeat(execution)),

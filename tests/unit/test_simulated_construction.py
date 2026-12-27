@@ -1,13 +1,15 @@
-"""Seul l'assemblage simulé construit les pièces de la boucle simulée (ADR 0044).
+"""Seul un assemblage construit les pièces de la boucle simulée (ADR 0044) ; celui du service XM en construit deux.
 
 ``MandateExits`` et ``SignedExitSender`` ne vérifient pas eux-mêmes le type de la base : l'un applique un mandat même
-expiré, l'autre retient une fermeture que l'avis fait attendre. Ces choix ne valent que pour la simulation. La garde est
-donc ici : liste fermée des modules de ``src`` qui les nomment, et un seul qui les construit. ``open_simulation`` a déjà
-refusé toute autre base avant que l'assemblage ne commence (``test_runtime_simulation_scope.py``).
+expiré, l'autre retient une fermeture que l'avis fait attendre. Les deux choix valent aussi sur XM : le premier par
+l'ADR 0058, question 3, le second accepté à part. ``runtime/xm_assembly.py`` construit donc ces deux pièces, et aucune
+autre. La garde est ici : liste fermée des modules de ``src`` qui les nomment, et de ceux qui les construisent.
+``open_simulation``, ou ``open_development`` pour le service XM, a déjà refusé toute autre base avant que l'assemblage
+ne commence (``test_runtime_simulation_scope.py``, ``test_xm_development_scope.py``).
 
 La portée elle-même se construit avec quatre faits que l'appelant lui donne : un seul module les lit et la construit.
 Ce qui en dépend, le contrôle d'entrée sans gardien, le règlement des issues, le statut et la clé éphémère, ne naît que
-dans l'assemblage.
+dans l'assemblage simulé.
 """
 
 from __future__ import annotations
@@ -35,8 +37,10 @@ PIECES = {  # la classe ou la fonction, et le module qui la définit
     "UnknownOutcomes": "mt5/simulation_settling.py",
 }
 BUILDERS = {**dict.fromkeys(PIECES, ASSEMBLY), "SimulationScope": SCOPE_READER}
+XM_ASSEMBLY = "runtime/xm_assembly.py"
+BUILT_FOR_XM = {"MandateExits", "SignedExitSender"}
 RECEIVERS = {  # reçoivent la pièce déjà construite : un type d'argument ou de champ, jamais un appel
-    "MandateExits": {"control_service/session_closing.py"},
+    "MandateExits": {"control_service/session_closing.py", "runtime/xm_exits.py"},
     "SignedExitSender": {"runtime/simulated_steps.py"},
     "SignedEntrySender": {"runtime/simulated_steps.py"},
     "SimulatedAccountLoop": set[str](),
@@ -86,11 +90,12 @@ def modules_naming(piece: str) -> dict[str, ast.AST]:
 
 
 @pytest.mark.parametrize("piece", sorted(PIECES))
-def test_only_the_simulated_assembly_builds_this_piece(piece: str) -> None:
+def test_only_an_assembly_builds_this_piece(piece: str) -> None:
     naming = modules_naming(piece)
+    builders = {BUILDERS[piece]} | ({XM_ASSEMBLY} if piece in BUILT_FOR_XM else set())
     assert piece in defined(naming[PIECES[piece]])
-    assert set(naming) - {PIECES[piece]} == {BUILDERS[piece]} | RECEIVERS[piece]
-    assert {name for name, tree in naming.items() if piece in called(tree)} == {BUILDERS[piece]}
+    assert set(naming) - {PIECES[piece]} == builders | RECEIVERS[piece]
+    assert {name for name, tree in naming.items() if piece in called(tree)} == builders
 
 
 @pytest.mark.parametrize(

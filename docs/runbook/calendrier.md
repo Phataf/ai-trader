@@ -54,6 +54,9 @@ Contrôles du producteur, dont chacun peut entraîner l'absence de capture :
 - schémas et cohérence des catégories ;
 - importance égale à celle de la table ;
 - conversion UTC ;
+- couverture : seules les catégories de Destatis, les indices privés et les déclarations non programmées peuvent rester
+  en `RESIDUAL_RISK` (ADR 0046, amendement 1). Toute autre catégorie non couverte refuse la liste entière ;
+- sources : chaque catégorie `COVERED` a la page de son producteur dans `sources` ;
 - vraisemblance : chaque mois civil entièrement couvert contient au moins un emploi américain, un CPI et un IPCH
   rapide, quand ces catégories sont couvertes ;
 - validité ;
@@ -85,9 +88,13 @@ déclare. `CalendarReading.captured_at` prend `verified_at` : au-delà de 24 heu
 
 ## Motifs d'absence de capture
 
-`FILE_MISSING`, `SCHEMA_INVALID`, `TABLE_SHA_MISMATCH`, `IMPORTANCE_MISMATCH`, `TIMEZONE_UNKNOWN`, `UTC_MISMATCH`,
-`IMPLAUSIBLE`, `OUT_OF_VALIDITY`, `VERIFICATION_MISSING`, `VERIFICATION_INVALID`, `VERIFICATION_MISMATCH`,
-`LIST_SHA_MISMATCH`, `VERIFICATION_FUTURE`, `VERIFICATION_STALE`.
+`FILE_MISSING`, `FILE_UNREADABLE`, `SCHEMA_INVALID`, `TABLE_SHA_MISMATCH`, `IMPORTANCE_MISMATCH`, `TIMEZONE_UNKNOWN`,
+`UTC_MISMATCH`, `COVERAGE_INSUFFICIENT`, `SOURCE_MISSING`, `IMPLAUSIBLE`, `OUT_OF_VALIDITY`, `VERIFICATION_MISSING`,
+`VERIFICATION_INVALID`, `VERIFICATION_MISMATCH`, `LIST_SHA_MISMATCH`, `VERIFICATION_FUTURE`, `VERIFICATION_STALE`.
+
+`FILE_UNREADABLE` veut dire que Windows refuse la lecture : copie en cours, antivirus, fichier ouvert ailleurs. Le refus
+cesse dès que le fichier se lit. Pour l'éviter, copier le fichier dans le dossier sous un nom qui ne finit pas par
+`.json`, puis le renommer.
 
 Ils sont journalisés sous `calendar.official.no_capture`, sans aucun contenu saisi.
 

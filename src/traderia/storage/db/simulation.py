@@ -12,11 +12,15 @@ posé sur DEV-SIM par son administrateur. Partout ailleurs, la lecture échoue, 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
 from dataclasses import dataclass
-from typing import Final
+from datetime import timedelta
+from typing import Final, cast
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, event, text
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import SQLAlchemyError
 
 from traderia.core.provenance import EnvironmentKind
 
@@ -39,6 +43,28 @@ SIMULATION_ROLES: Final = frozenset({"tia_strategy", "tia_control", "tia_exec", 
 SERVICE_LIMITS: Final = "-c lock_timeout=5s -c statement_timeout=10s"
 """Attentes du service simulé, bien plus courtes que la péremption du bail et la vie d'une commande (30 s). Une limite
 plus courte posée dans une transaction l'emporte pour cette transaction."""
+
+LONGEST_WAITS: Final[Mapping[str, timedelta]] = {
+    "lock_timeout": timedelta(seconds=5),
+    "statement_timeout": timedelta(seconds=10),
+}
+"""Les mêmes, telles que le serveur doit les rendre. Un essai compare les deux textes."""
+
+LONGEST_IDLE: Final[Mapping[str, timedelta]] = {
+    "tia_exec": timedelta(seconds=5),
+    "tia_control": timedelta(seconds=60),
+}
+"""Transaction restée ouverte sans rien demander : la base la ferme au plus tard après cette durée (ADR 0056, § 3). Sans
+elle, un programme figé garde ses verrous sans fin, et retient les fermetures d'un autre.
+
+``tia_exec`` n'attend jamais autre chose que la base pendant une transaction. ``tia_control`` lit ailleurs pendant qu'il
+signe une fermeture : trop courte, sa limite la couperait à tort. Ses 60 secondes valent **à condition qu'aucune
+fermeture ne soit coupée** : seul un essai sur PostgreSQL peut le montrer."""
+
+_IDLE: Final = "idle_in_transaction_session_timeout"
+_WAITS: Final = text("SELECT name, setting FROM pg_settings WHERE name = ANY(:names) AND unit = 'ms'")
+_NEVER_ENDS: Final = timedelta(0)  # pour PostgreSQL, zéro veut dire : attendre sans fin
+_WRONG_REVISION: Final = "révision du schéma différente de la tête du code"
 
 
 class SimulationDatabaseRefusedError(RuntimeError):
@@ -64,14 +90,36 @@ def read_database_facts(engine: Engine) -> DatabaseFacts:
     with engine.connect() as connection:
         row = connection.execute(text("SELECT current_database() AS db, session_user AS s, current_user AS c")).one()
         kind = read_environment_kind(connection)
-        revisions = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all()
+        revision = _revision(connection)
     return DatabaseFacts(
         database=str(row.db),
         session_role=str(row.s),
         current_role=str(row.c),
         kind=kind,
-        revision=str(revisions[0]) if len(revisions) == 1 else None,
+        revision=revision,
     )
+
+
+def _revision(connection: Connection) -> str | None:
+    revisions = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all()
+    return str(revisions[0]) if len(revisions) == 1 else None
+
+
+def read_revision(engine: Engine) -> str | None:
+    with engine.connect() as connection:
+        return _revision(connection)
+
+
+def reread_limits(role: str) -> Mapping[str, timedelta]:
+    """Tout ce que le service XM relit sur la connexion de ce rôle avant de démarrer."""
+    return {**LONGEST_WAITS, _IDLE: LONGEST_IDLE[role]}
+
+
+def read_waits(engine: Engine) -> Mapping[str, timedelta]:
+    """Les limites de durée telles que le serveur les applique à cette connexion."""
+    with engine.connect() as connection:
+        rows = connection.execute(_WAITS, {"names": [*LONGEST_WAITS, _IDLE]}).all()
+    return {str(row.name): timedelta(milliseconds=int(row.setting)) for row in rows}
 
 
 def _settings_refusals(settings: DatabaseSettings, role: str, target: SimulationTarget) -> tuple[str, ...]:
@@ -94,9 +142,40 @@ def simulation_refusals(
         (facts.database == target.database, "base connectée différente de celle de DEV-SIM"),
         ((facts.session_role, facts.current_role) == (role, role), "rôle de session différent du rôle attendu"),
         (facts.kind is EnvironmentKind.SIMULATION, "base sans type SIMULATION"),
-        (facts.revision == head_revision(), "révision du schéma différente de la tête du code"),
+        (facts.revision == head_revision(), _WRONG_REVISION),
     )
     return _settings_refusals(settings, role, target) + tuple(reason for passed, reason in checks if not passed)
+
+
+def _asked[T](engine: Engine, read: Callable[[Engine], T]) -> T:
+    try:
+        return read(engine)
+    except SQLAlchemyError as error:
+        raise SimulationDatabaseRefusedError((f"lecture impossible ({type(error).__name__})",)) from error
+
+
+def require_code_version(engine: Engine, *, read: Callable[[Engine], str | None] = read_revision) -> None:
+    """Le schéma est celui du code. ``engine`` : sous un rôle qui a reçu le droit de lire la révision."""
+    if _asked(engine, read) != head_revision():
+        raise SimulationDatabaseRefusedError((_WRONG_REVISION,))
+
+
+def require_service_limits(
+    engine: Engine,
+    *,
+    longest: Mapping[str, timedelta],
+    read: Callable[[Engine], Mapping[str, timedelta]] = read_waits,
+) -> None:
+    """Cette connexion porte les limites de durée du service, ou de plus courtes. Elles se relisent là où le serveur
+    les applique : une connexion peut les avoir demandées et ne pas les avoir."""
+    waits = _asked(engine, read)
+    refusals = [
+        f"{name} absent ou plus long que permis"
+        for name, limit in longest.items()
+        if not _NEVER_ENDS < waits.get(name, _NEVER_ENDS) <= limit
+    ]
+    if refusals:
+        raise SimulationDatabaseRefusedError(refusals)
 
 
 def _connect(settings: DatabaseSettings, role: str) -> Engine:
@@ -104,8 +183,27 @@ def _connect(settings: DatabaseSettings, role: str) -> Engine:
 
 
 def connect_with_limits(settings: DatabaseSettings, role: str) -> Engine:
-    """Pour le service simulé seul : producteur, API et arrêt d'urgence gardent la connexion ordinaire."""
+    """Pour le service simulé et le service XM : producteur, API et arrêt d'urgence gardent la connexion ordinaire."""
     return make_engine(settings, role, None, options=SERVICE_LIMITS)
+
+
+def cap_idle_transactions(engine: Engine, role: str) -> Engine:
+    """Rend ce moteur ; chacune de ses connexions neuves porte au plus la durée de ``LONGEST_IDLE`` pour ce rôle. **Une
+    limite déjà en place et plus courte n'est jamais allongée** : une option de connexion, elle, l'aurait remplacée.
+
+    À appeler avant toute lecture : une connexion déjà ouverte ne la reçoit pas."""
+    longest = LONGEST_IDLE[role]
+
+    def cap(connection: DBAPIConnection, _record: object) -> None:
+        with closing(connection.cursor()) as cursor:
+            cursor.execute("SELECT setting FROM pg_settings WHERE name = %s", (_IDLE,))
+            in_place = timedelta(milliseconds=int(cast(tuple[str], cursor.fetchone())[0]))
+            if not _NEVER_ENDS < in_place <= longest:
+                cursor.execute("SELECT set_config(%s, %s, false)", (_IDLE, str(longest // timedelta(milliseconds=1))))
+        connection.commit()  # sinon le réglage tomberait avec la transaction
+
+    event.listen(engine, "connect", cap)
+    return engine
 
 
 def open_simulation_engine(
@@ -132,13 +230,21 @@ def open_simulation_engine(
 
 __all__ = [
     "DEV_SIM",
+    "LONGEST_IDLE",
+    "LONGEST_WAITS",
     "SERVICE_LIMITS",
     "SIMULATION_ROLES",
     "DatabaseFacts",
     "SimulationDatabaseRefusedError",
     "SimulationTarget",
+    "cap_idle_transactions",
     "connect_with_limits",
     "open_simulation_engine",
     "read_database_facts",
+    "read_revision",
+    "read_waits",
+    "require_code_version",
+    "require_service_limits",
+    "reread_limits",
     "simulation_refusals",
 ]

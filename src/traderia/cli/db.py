@@ -69,7 +69,7 @@ from traderia.storage.db.settings import (
     role_password,
     secret_name,
 )
-from traderia.storage.db.streams import PgChainedStream, import_chained_log
+from traderia.storage.db.streams import ChainBusyError, PgChainedStream, import_chained_log
 from traderia.storage.db.truth import CATEGORIES
 from traderia.vault import open_secret_store
 from traderia.vault.stores import WritableSecretStore
@@ -577,7 +577,14 @@ def import_chain(  # noqa: PLR0917 - options de la ligne de commande
             file, PgChainedStream(engine, category.table, category.stream), admin=engine, taken_at=now, check=check
         )
         published = publish_checkpoints(engine, sinks, key=key, key_id=key_id, taken_at=now)
-    except (ChainIntegrityError, DocumentRefusedError, SignatureError, ValueError, CheckpointError) as exc:
+    except (
+        ChainBusyError,
+        ChainIntegrityError,
+        CheckpointError,
+        DocumentRefusedError,
+        SignatureError,
+        ValueError,
+    ) as exc:
         raise _fail(f"import refusé : {exc}") from exc
     finally:
         engine.dispose()

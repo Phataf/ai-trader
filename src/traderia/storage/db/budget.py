@@ -196,13 +196,22 @@ class ConnectorLease:
 class PgSharedBudget:
     lease: ConnectorLease
     vps_ref: str
+    engine: Engine | None = None
+    """Connexion réservée au quota (``connector_limits.quota_engine``) : la base valide elle-même chaque réservation,
+    donc un programme figé ne retient personne. ``None`` : la connexion du bail, sans cette garantie ; le service XM
+    refuse alors de démarrer (``connector_limits.check_connections``)."""
+
+    def __post_init__(self) -> None:
+        if self.engine is not None and self.engine.pool is self.lease.engine.pool:
+            raise ValueError("quota : sa connexion doit être distincte de celle du bail")
 
     def reserve(self, ceilings: Mapping[str, int], at_utc: datetime) -> float:
         """Réserve une requête sous chaque clé (plafonds de la base) et rend 0, ou l'attente en secondes."""
+        engine = self.lease.engine if self.engine is None else self.engine
         try:
             self.lease.refuse_if_excluded("reserve")
             generation = self.lease.token()
-            with self.lease.engine.begin() as connection:
+            with engine.begin() as connection:
                 wait = connection.execute(
                     text(
                         "SELECT tia.reserve_broker_budget(:keys, :vps, :terminal, :account, :process, :generation, "
