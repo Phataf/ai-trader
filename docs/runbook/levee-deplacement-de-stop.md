@@ -1,7 +1,7 @@
 # Levée d'un déplacement de stop sans issue
 
 Règle : `docs/adr/0048-amendement-1-deplacement-de-stop.md`. Code : `src/traderia/mt5/stop_move_releases.py`. Aucun
-service ne l'utilise encore : personne ne déplace de stop. Migration `0021`, sur les bases jetables de la CI seulement.
+service ne l'utilise encore : personne ne déplace de stop. Migration `0022`, sur les bases jetables de la CI seulement.
 
 ## Avant de brancher un service qui déplace des stops
 

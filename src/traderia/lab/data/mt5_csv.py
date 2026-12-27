@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.market import Timeframe
+from traderia.storage.market import TIMEFRAMES
 
 REQUIRED: Final = ("datetime", "open", "high", "low", "close")
 OPTIONAL: Final = frozenset({"volume", "tick_volume", "spread", "real_volume"})
@@ -97,6 +98,8 @@ class CsvBars:
     rows_read: int = 0
     has_spread: bool = False
     has_volume: bool = False
+    held_back: int = 0
+    """Lignes d'une barre finissant après la date de coupure : ni lues au-delà de leur heure, ni comptées."""
 
 
 def _parse_time(text: str) -> datetime:
@@ -145,6 +148,16 @@ def _rows(path: Path) -> Iterator[tuple[int, dict[str, str]]]:
             yield reader.line_num, row
 
 
+def _ends_after(row: dict[str, str], timeframe: Timeframe, time_basis: TimeBasis, limit: datetime) -> bool:
+    """La barre de cette ligne finit-elle après ``limit`` ? Seule la colonne ``datetime`` est lue ; une heure illisible
+    ou inexistante répond non, et la ligne suit le chemin ordinaire, qui la signale sans lire ses prix."""
+    try:
+        moment = time_basis.to_utc(_parse_time(row.get("datetime") or ""))
+    except ValueError:
+        return False
+    return moment is not None and moment + TIMEFRAMES[timeframe] > limit
+
+
 def read_mt5_bars_csv(
     path: Path,
     *,
@@ -153,9 +166,13 @@ def read_mt5_bars_csv(
     account_ref: str,
     time_basis: TimeBasis,
     data_origin: DataOrigin = DataOrigin.EXTERNAL_HISTORICAL,
+    before: datetime | None = None,
 ) -> CsvBars:
     result = CsvBars()
     for line, row in _rows(path):
+        if before is not None and _ends_after(row, timeframe, time_basis, before):
+            result.held_back += 1
+            continue
         result.rows_read += 1
         if None in row or any(value is None for value in row.values()):
             result.issues.append(RowIssue(line, "nombre de champs différent de l'en-tête"))

@@ -32,7 +32,7 @@ from traderia.core.ports import (
 )
 from traderia.core.provenance import ProvenanceError
 from traderia.mt5.fake_broker import FakeBroker
-from traderia.mt5.timestamps import ClockError, TimestampNormalizer
+from traderia.mt5.timestamps import ClockError, TimestampConvention, TimestampNormalizer
 from traderia.runtime.broker import BrokerFactsReader
 
 pytestmark = pytest.mark.unit
@@ -99,7 +99,7 @@ def reader_of(
         broker=port,
         clock=clock,
         mode=mode,
-        normalizer=TimestampNormalizer(REF),
+        normalizer=TimestampNormalizer(REF, TimestampConvention.UTC),
         resolve_command=(comments if comments is not None else NOTHING).get,
         guardian_magic=None,
         server_clock=server_clock,
@@ -260,7 +260,7 @@ def test_the_account_takes_the_latest_tick_of_the_pass_as_server_time() -> None:
     broker.inject_position(FX, Side.BUY, D("0.01"), stop_loss=D("1.07000"))
     facts = reader_of(broker, clock).broker_facts(REF, GOLD, frozenset())
     assert facts.account is not None
-    assert facts.account.server_time == TimestampNormalizer(REF).to_utc_msc(late.time_msc)
+    assert facts.account.server_time == TimestampNormalizer(REF, TimestampConvention.UTC).to_utc_msc(late.time_msc)
 
 
 def test_without_any_tick_in_the_pass_the_account_is_none_never_the_local_clock() -> None:

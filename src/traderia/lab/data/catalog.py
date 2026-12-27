@@ -27,6 +27,7 @@ from traderia.core.contracts import Bar, DataOrigin
 from traderia.core.contracts.lab import COMPANION_ROOT, DataQualityReport, DatasetDescriptor, DatasetFile, DatasetRef
 from traderia.core.ids import uuid7
 from traderia.core.ports import Clock
+from traderia.lab.research_period import PERIOD_REFUSALS, reaches_sealed_days
 from traderia.storage.market import SPECS, MarketStore
 
 from .quality import CHECKER_VERSION, changed_thresholds
@@ -149,7 +150,10 @@ class DatasetCatalog:
 
     def register(self, descriptor: DatasetDescriptor, report: DataQualityReport) -> None:
         """Enregistre une version après avoir vérifié que ses fichiers sont exactement ceux du descripteur et que le
-        rapport porte sur ce contenu. Une version enregistrée n'est jamais remplacée."""
+        rapport porte sur ce contenu. Une version enregistrée n'est jamais remplacée. Un jeu de marché qui
+        finit après la période de recherche est refusé, par quelque voie qu'il arrive."""
+        if reaches_sealed_days((descriptor.data_origin,), descriptor.period_end):
+            raise LabDataError(PERIOD_REFUSALS["SEALED_DAYS"])
         if (report.dataset_id, report.dataset_version, report.content_sha256) != (
             descriptor.dataset_id,
             descriptor.version,

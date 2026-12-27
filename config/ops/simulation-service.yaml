@@ -48,3 +48,6 @@ broker:
       freeze_level_points: 0
       # Marge fixe par lot : 100 000 EUR au levier de 100, arrondie au-dessus. Le vrai calcul suivrait le prix.
       margin_per_lot: "1200"
+      # Exécution instantanée : le courtier factice refuse au-delà de l'écart signé. La simulation n'exerce donc pas
+      # l'exécution « au marché », où rien ne plafonne le prix. Aucune conclusion sur XM.
+      execution_mode: INSTANT

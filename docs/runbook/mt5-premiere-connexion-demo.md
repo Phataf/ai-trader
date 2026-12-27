@@ -49,6 +49,10 @@ de la lecture (même session de bout en bout, compte relu et conforme) ; `shutdo
 
 ## Deuxième étape (accord distinct du propriétaire, marché ouvert) : convention des horodatages
 
+**Jamais lancée sur un vrai terminal sans un accord du propriétaire donné pour cet essai-là.** L'accord de la première
+étape ne suffit pas. Une commande `-m demo` sans nom de fichier lancerait aussi cet essai : toujours nommer le fichier
+accordé.
+
 En semaine, hors fermeture quotidienne, pour que des ticks arrivent pendant la mesure :
 
 ```powershell

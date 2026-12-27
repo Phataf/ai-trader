@@ -10,7 +10,9 @@ et à chaque lecture (module ``status``, ADR 0036 point 6). Isolation ``read com
 from __future__ import annotations
 
 import hashlib
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
@@ -36,6 +38,7 @@ from traderia.core.contracts.lab import (
 from traderia.core.ids import uuid7
 from traderia.observability.logging import get_logger
 
+from .admission import ADMITTED_STATUSES, Evidence, RecordedResult, StatusEntry, decision_refusals, entry_block
 from .canonical import spec_digest, unsigned_canonical_json, unsigned_canonical_value
 from .conclusions import conclusion_refusals, knowledge_refusals, regime_refusals
 from .errors import LabRegistryError
@@ -51,6 +54,7 @@ from .exposure import (
     review_equivalence,
 )
 from .futility import check_futility_rule
+from .gate2_record import region_text
 from .records import ReplayCheck, ResearchRun
 from .sealed_segment import check_sealed_length
 from .server_day import engine_version_refusals
@@ -559,7 +563,7 @@ class PgLabRegistry:
         refusals = status_change_refusals(
             change, decision, spec_sha256=spec, head_change_id=head, recorded_at=recorded_at
         )
-        if refusals:
+        if refusals := refusals or self._evidence_refusals(change, public_keys, recorded_at):
             raise OwnerDecisionRefusedError(refusals)
         text_ = envelope.model_dump_json()
         owner = {
@@ -575,10 +579,35 @@ class PgLabRegistry:
     ) -> VerifiedStatus:
         """Seule lecture d'un statut pour un consommateur : chaque ligne ``OWNER`` est revérifiée (empreinte,
         signature, concordance) ; une ligne qui échoue ne compte pas et l'anomalie, critique, est rendue et
-        journalisée."""
+        journalisée. Les preuves d'une version admise sont rejugées à chaque lecture : ``entry_block`` dit pourquoi ses
+        entrées sont bloquées. Des preuves illisibles lèvent une erreur : le statut est alors indisponible."""
+        result, entries = self._journal(strategy_id, version, public_keys)
+        for anomaly in result.anomalies:
+            _log.critical(
+                "lab_status_unverified",
+                strategy_id=strategy_id,
+                version=version,
+                change_id=str(anomaly.change_id),
+                seq=anomaly.seq,
+                reason=anomaly.reason,
+            )
+        if result.anomalies or result.status not in ADMITTED_STATUSES:
+            return result
+        blocked = entry_block(entries, self._evidence(strategy_id, version, entries))
+        if blocked:
+            _log.critical(
+                "lab_admission_evidence_withdrawn", strategy_id=strategy_id, version=version, reasons=list(blocked)
+            )
+        return replace(result, entry_block=blocked)
+
+    def _journal(
+        self, strategy_id: str, version: str, public_keys: Mapping[str, Ed25519PublicKey]
+    ) -> tuple[VerifiedStatus, tuple[StatusEntry, ...]]:
+        """Journal vérifié d'une version ; ses lignes ne sont rendues que s'il est intègre."""
         rows = self._rows(
             "SELECT change_id, seq, previous_change_id, payload, owner_decision_id, owner_envelope,"
-            " owner_envelope_sha256 FROM lab.strategy_status_changes WHERE strategy_id = :s AND version = :v",
+            " owner_envelope_sha256, recorded_at FROM lab.strategy_status_changes"
+            " WHERE strategy_id = :s AND version = :v ORDER BY seq",
             {"s": strategy_id, "v": version},
         )
         journal = [
@@ -596,16 +625,55 @@ class PgLabRegistry:
         result = verify_status_journal(
             strategy_id, version, journal, self.spec_sha256(strategy_id, version), public_keys
         )
-        for anomaly in result.anomalies:
-            _log.critical(
-                "lab_status_unverified",
-                strategy_id=strategy_id,
-                version=version,
-                change_id=str(anomaly.change_id),
-                seq=anomaly.seq,
-                reason=anomaly.reason,
-            )
-        return result
+        if result.anomalies:
+            return result, ()
+        return result, tuple(
+            StatusEntry(StrategyStatusChange.model_validate_json(row.payload), row.recorded_at) for row in rows
+        )
+
+    def _evidence(self, strategy_id: str, version: str, entries: Iterable[StatusEntry]) -> Evidence:
+        """Tout ce que le registre sait des expériences que ces lignes citent. Les résultats se lisent avant les
+        expositions, consignées avant eux : aucun résultat rendu ici n'a une exposition plus récente que la lecture."""
+        strategy = [item for item in self.strategy_versions(strategy_id) if item.version == version]
+        if not strategy:
+            raise LabRegistryError("version de stratégie absente du registre")
+        ids = list(dict.fromkeys(i for entry in entries for i in entry.change.evidence_experiment_ids))
+        results = self._rows(
+            "SELECT payload, run_id, recorded_at FROM lab.results WHERE experiment_id = ANY(:ids)"
+            " ORDER BY recorded_at, result_id",
+            {"ids": ids},
+        )
+        exposed: defaultdict[UUID, list[tuple[str, str]]] = defaultdict(list)
+        for row in self._rows(
+            "SELECT run_id, payload FROM lab.data_exposures WHERE run_id = ANY(:runs)",
+            {"runs": [row.run_id for row in results if row.run_id is not None]},
+        ):
+            exposure = DataExposure.model_validate_json(row.payload)
+            exposed[row.run_id].append((region_text(exposure.start), region_text(exposure.end)))
+        return Evidence(
+            strategy=strategy[0],
+            experiments=self.experiment_specs(ids),
+            results=tuple(
+                RecordedResult(
+                    ExperimentResult.model_validate_json(row.payload),
+                    row.recorded_at,
+                    tuple(exposed.get(row.run_id, ())),
+                )
+                for row in results
+            ),
+        )
+
+    def _evidence_refusals(
+        self, change: StrategyStatusChange, public_keys: Mapping[str, Ed25519PublicKey], recorded_at: datetime
+    ) -> tuple[str, ...]:
+        """Preuves d'une admission ou d'une qualification, jugées avant toute écriture (ADR 0036, amendement 1)."""
+        if change.to_status not in ADMITTED_STATUSES:
+            return ()
+        status, journal = self._journal(change.strategy_id, change.version, public_keys)
+        if status.anomalies:
+            return ("intégrité du journal des statuts dégradée",)
+        evidence = self._evidence(change.strategy_id, change.version, (*journal, StatusEntry(change, recorded_at)))
+        return tuple(decision_refusals(change, journal, evidence, recorded_at=recorded_at))
 
     # --- mémoire et régimes -----------------------------------------------------------------------------------------
 

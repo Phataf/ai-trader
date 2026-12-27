@@ -46,7 +46,10 @@ from traderia.core.contracts import (
     GlobalLossBudget,
     Mandate,
     RearmDocument,
+    RecettePhasePlan,
+    RecetteRank,
     TradingMode,
+    campaign_end,
 )
 from traderia.core.ports import CheckedClock, ClockRegressionError, SecretValue, SystemClock, check_secret_name
 from traderia.core.provenance import EnvironmentKind
@@ -66,6 +69,7 @@ SIGNABLE: Final[dict[str, type[ContractModel]]] = {
     "GlobalLossBudget": GlobalLossBudget,
     "RearmDocument": RearmDocument,
     "CalendarVerification": CalendarVerification,  # ADR 0046 : vérification quotidienne du calendrier
+    "RecettePhasePlan": RecettePhasePlan,  # ADR 0049 : plan de phase de recette
 }  # jamais RealUnlockDocument : aucun outil de déverrouillage du réel
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Administration de traderia (démo).")
@@ -182,13 +186,13 @@ def _model(doc_type: str) -> type[ContractModel]:
 
 SimulationOption = Annotated[
     bool,
-    typer.Option("--simulation", help="Mandat d'une session simulée (sim-s01 à sim-s99), et lui seul."),
+    typer.Option("--simulation", help="Mandat ou plan de phase d'une session simulée (sim-s01 à sim-s99)."),
 ]
 
 
 def _environment(simulation: bool, doc_type: str) -> EnvironmentKind:
-    if simulation and doc_type != "Mandate":
-        raise _fail("--simulation ne concerne que les mandats")
+    if simulation and doc_type not in ("Mandate", "RecettePhasePlan"):
+        raise _fail("--simulation ne concerne que les mandats et les plans de phase")
     return EnvironmentKind.SIMULATION if simulation else EnvironmentKind.OPERATIONAL
 
 
@@ -197,10 +201,54 @@ def _simulation_engine() -> Engine:
     return open_simulation_engine(load_strategy_sim_config().database, "tia_control")
 
 
+def _rank_line(rank: RecetteRank) -> str:
+    tolerance = rank.distance_tolerance_points
+    stop = f"de {rank.stop_distance_points - tolerance} à {rank.stop_distance_points} points"
+    target = "aucun"
+    if rank.target_distance_points is not None:
+        target = f"de {rank.target_distance_points - tolerance} à {rank.target_distance_points} points"
+    return (
+        f"Rang {rank.rank} : {rank.side.value} {rank.symbol}, {rank.volume_lots} lot, stop {stop}, objectif {target}, "
+        f"du {rank.window_start:%Y-%m-%d %H:%M} au {rank.window_end:%Y-%m-%d %H:%M} UTC, "
+        f"risque estimé au stop {rank.estimated_stop_risk_usd} USD, résultat attendu {rank.expected_outcome}"
+    )
+
+
+def _phase_plan_summary(plan: RecettePhasePlan) -> list[str]:
+    """Ce que le propriétaire signe, à comparer au protocole avant de saisir la phrase de passe (ADR 0049)."""
+    lines = [
+        f"Plan {plan.campaign_id}/{plan.phase_id}, version {plan.version}, compte {plan.account_ref}, "
+        f"du {plan.valid_from:%Y-%m-%d %H:%M} au {plan.valid_until:%Y-%m-%d %H:%M} UTC.",
+        f"Rattaché au mandat {plan.mandate_id}, version {plan.mandate_version}.",
+        f"Horizon de la phase : {plan.horizon.value}.",
+        f"Durées maximales : phase {plan.max_phase_trading_days} jours de trading, "
+        f"campagne {plan.max_campaign_calendar_days} jours calendaires.",
+    ]
+    lines += [f"Plafond {cap.measure} ({cap.scope}) : {cap.limit}" for cap in plan.caps]
+    lines.append(f"Réserve de fermeture : {plan.closing_reserve_requests} demandes.")
+    lines.append("Distances en points depuis le prix de référence : ask à l'achat, bid à la vente.")
+    lines += [_rank_line(rank) for rank in plan.ranks]
+    lines.append(
+        f"Somme des risques estimés au stop des rangs : {sum(r.estimated_stop_risk_usd for r in plan.ranks)} USD, "
+        "coûts compris. Un stop n'est pas garanti : la perte réelle peut dépasser cette estimation."
+    )
+    lines.append(f"Budgets : phase {plan.phase_loss_budget_usd} USD, campagne {plan.campaign_loss_budget_usd} USD.")
+    if plan.previous_phase_id is None and plan.version == 1:
+        lines.append(f"Fin calculée de la campagne : {campaign_end(plan):%Y-%m-%d %H:%M} UTC.")
+        lines.append("En signant la phase 1, vous signez aussi les plafonds et la durée de toute la campagne.")
+    else:
+        lines.append("La date de fin de la campagne est fixée par le premier plan de la campagne.")
+    return lines
+
+
 @doc_app.command("sign")
 def doc_sign(
     doc_type: Annotated[
-        str, typer.Option("--type", help="Mandate, GlobalLossBudget, RearmDocument ou CalendarVerification.")
+        str,
+        typer.Option(
+            "--type",
+            help="Mandate, GlobalLossBudget, RearmDocument, CalendarVerification ou RecettePhasePlan.",
+        ),
     ],
     source: Annotated[Path, typer.Option("--in", help="Document YAML sans signature.")],
     out: Annotated[Path, typer.Option(help="Enveloppe signée (JSON).")],
@@ -216,6 +264,9 @@ def doc_sign(
         check_applicable(document, _clock().now(), environment=environment)
     except (ConfigError, DocumentRefusedError, RealTradingLockedError) as exc:
         raise _fail(str(exc)) from exc
+    if isinstance(document, RecettePhasePlan):
+        for line in _phase_plan_summary(document):
+            typer.echo(line)
     key_id = key.name.removesuffix(".key.pem")
     try:
         private = load_pem_private_key(key.read_bytes(), ask_secret("Phrase de passe : ").encode("utf-8"))
