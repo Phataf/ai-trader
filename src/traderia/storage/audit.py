@@ -103,4 +103,4 @@ class AuditLog:
             return event.model_dump(mode="json")
 
         self._log.append(build)
-        return built[0]
+        return built[-1]  # un ajout sans verrou a pu recommencer : seul le dernier est écrit

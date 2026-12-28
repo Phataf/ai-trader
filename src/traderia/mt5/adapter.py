@@ -29,10 +29,11 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import IntEnum
 from typing import Any, Final, Protocol
 
 from traderia.config.loading import ConfigError
@@ -76,6 +77,9 @@ from .errors import (
     Mt5Error,
     Mt5LastError,
     NotVerifiedError,
+    UnknownOrder,
+    UnknownOrdersError,
+    UnsupportedBrokerValueError,
     WrongThreadError,
 )
 from .lease_window import LeaseProof, lease_fresh_at
@@ -130,11 +134,6 @@ class Mt5OutcomeUnknownError(BrokerOutcomeUnknownError):
 
 class ExitReadsError(RuntimeError):
     """Bloc des lectures d'une sortie ouvert dans un autre : une erreur de code, jamais une condition du marché."""
-
-
-class UnsupportedBrokerValueError(BrokerError):
-    """Valeur rapportée par le terminal hors du périmètre du port (type d'ordre stop-limit posé à la main, par
-    exemple) : anomalie à remonter, jamais ignorée."""
 
 
 def dec(value: float) -> Decimal:
@@ -281,6 +280,24 @@ def order_from_mt5(raw: Any) -> BrokerOrder:
         position_ticket=_opt_int(raw.position_id),
         reason_raw=int(raw.reason),
     )
+
+
+_STRANGE_TYPES: Final = {6: UnknownOrder.STOP_LIMIT, 7: UnknownOrder.STOP_LIMIT, 8: UnknownOrder.CLOSE_BY}
+_STRANGE_STATES: Final = dict.fromkeys((7, 8, 9), UnknownOrder.CHANGING)
+
+
+def _why_unknown(raw: Any) -> UnknownOrder:
+    """Plusieurs valeurs inconnues : celle que personne n'attend l'emporte, puis le type sur l'état, qui passe."""
+    fields: tuple[tuple[type[IntEnum], Any, Mapping[int, UnknownOrder]], ...] = (
+        (BrokerOrderType, raw.type, _STRANGE_TYPES),
+        (OrderState, raw.state, _STRANGE_STATES),
+        (TimePolicy, raw.type_time, {}),
+        (FillingPolicy, raw.type_filling, {}),
+    )
+    causes = [
+        strange.get(int(value), UnknownOrder.OTHER) for known, value, strange in fields if int(value) not in known
+    ]
+    return UnknownOrder.OTHER if UnknownOrder.OTHER in causes else next(iter(causes), UnknownOrder.OTHER)
 
 
 def deal_from_mt5(raw: Any) -> BrokerDeal:
@@ -553,9 +570,9 @@ class Mt5Broker:
         if not self._verified:
             raise NotVerifiedError("compte non vérifié")
 
-    def _failure(self, operation: str) -> Mt5Error:
+    def _failure(self, operation: str, *, loses_session: bool = True) -> Mt5Error:
         error = Mt5Error(operation, self._last_error_code())
-        if error.kind is ErrorKind.TRANSIENT:
+        if loses_session and error.kind is ErrorKind.TRANSIENT:
             self.mark_lost()
         _log.warning("mt5_call_failed", operation=operation, code=error.code, kind=str(error.kind))
         return error
@@ -584,13 +601,21 @@ class Mt5Broker:
         """Quota d'une lecture : réserve des sorties dans le bloc d'une sortie signée, part ordinaire sinon."""
         self._limiter.acquire(category, symbol, for_exit=bool(self._exit_reads))
 
-    def _call(self, category: RequestCategory, operation: str, fn: Callable[[], Any], symbol: str | None = None) -> Any:
+    def _call(
+        self,
+        category: RequestCategory,
+        operation: str,
+        fn: Callable[[], Any],
+        symbol: str | None = None,
+        *,
+        loses_session: bool = True,
+    ) -> Any:
         self._check_thread()
         self._require_verified()
         self._take_read(category, symbol)
         result = fn()
         if result is None:
-            raise self._failure(operation)
+            raise self._failure(operation, loses_session=loses_session)
         return result
 
     # ------------------------------------------------------------------------------------------- compte
@@ -706,10 +731,26 @@ class Mt5Broker:
     def open_orders(
         self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
     ) -> tuple[BrokerOrder, ...]:
+        """Un ordre inconnu : ``UnknownOrdersError``, qui porte les autres. ``magic`` et ``comment`` ne filtrent que les
+        ordres rendus ; un inconnu compte toujours, car rien ne dit à qui il est.
+
+        Un échec passager de cette liste ne fait pas perdre la session : une fermeture n'a pas besoin d'elle (ADR 0058,
+        § 5, point 9). La lecture suivante, positions ou compte, juge le terminal."""
         kwargs = {} if symbol is None else {"symbol": symbol}
-        raw = self._call(RequestCategory.INFO, "orders_get", lambda: self._mt5.orders_get(**kwargs))
-        items = (order_from_mt5(r) for r in _rows(raw))
-        return tuple(o for o in items if _matches(o.magic, o.comment, magic, comment))
+        raw = self._call(
+            RequestCategory.INFO, "orders_get", lambda: self._mt5.orders_get(**kwargs), loses_session=False
+        )
+        items: list[BrokerOrder] = []
+        unknown: dict[int, UnknownOrder] = {}
+        for row in _rows(raw):
+            try:
+                items.append(order_from_mt5(row))
+            except UnsupportedBrokerValueError:
+                unknown[int(row.ticket)] = _why_unknown(row)
+        found = tuple(o for o in items if _matches(o.magic, o.comment, magic, comment))
+        if unknown:
+            raise UnknownOrdersError(readable=found, unknown=unknown)
+        return found
 
     def history_orders(
         self, start: int, end: int, *, magic: int | None = None, comment: str | None = None
@@ -861,3 +902,28 @@ class Mt5Broker:
             latency_ms=latency_ms,
         )
         return result
+
+
+__all__ = [
+    "ACCOUNT_STOPOUT_MODE_PERCENT",
+    "COPY_TICKS_ALL",
+    "DEFAULT_TIMEOUT_MS",
+    "POSITION_TYPE_BUY",
+    "TIMEFRAME_CODES",
+    "ExitReadsError",
+    "Mt5Broker",
+    "Mt5Module",
+    "Mt5OutcomeUnknownError",
+    "SessionProvenance",
+    "TradingDisabledError",
+    "UnsupportedBrokerValueError",
+    "account_from_mt5",
+    "deal_from_mt5",
+    "dec",
+    "order_from_mt5",
+    "position_from_mt5",
+    "request_to_mt5",
+    "symbol_from_mt5",
+    "terminal_from_mt5",
+    "tick_from_mt5",
+]

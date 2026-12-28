@@ -25,6 +25,7 @@ class DeliveryStatus(StrEnum):
     DUPLICATE = "DUPLICATE"
     RATE_LIMITED = "RATE_LIMITED"
     FAILED = "FAILED"
+    ACCEPTED = "ACCEPTED"  # écrit au journal des alertes, pas encore envoyé (``notify.incidents``)
 
 
 class FailureReason(StrEnum):
@@ -40,6 +41,7 @@ class DeliveryOutcome:
     status: DeliveryStatus
     delivered_chats: int
     reason: FailureReason | None
+    retry_after_seconds: int | None = None  # attente demandée par le canal
 
 
 @runtime_checkable

@@ -28,7 +28,6 @@ from traderia.runtime.simulated_service import RunningSession
 from traderia.runtime.simulated_stores import CONTROL_ROLE, EXECUTION_ROLE
 from traderia.storage.db.command_journal import PgCommandStates
 from traderia.storage.db.simulation import SERVICE_LIMITS
-from traderia.storage.db.streams import advisory_key
 
 pytestmark = pytest.mark.integration
 
@@ -115,12 +114,11 @@ def test_the_server_applies_both_limits_and_a_shorter_one_wins_only_for_its_tran
 
 
 def test_a_held_audit_lock_stops_an_opening_and_never_an_exit(desk: PgDesk) -> None:
-    audit = "SELECT pg_advisory_xact_lock(:key)"
-    key = advisory_key("audit_events", "services.audit")
+    audit = "LOCK TABLE tia.audit_events IN SHARE MODE"
     running = started(desk, holding=HoldingRules(max_holding_days=0))  # toute position est à fermer au passage suivant
     broker = running.account.broker
     desk.publish(SESSION)
-    with held(desk, audit, key=key):
+    with held(desk, audit):
         desk.run(running, 1)
     assert statuses(desk) == [PENDING] and broker.send_count == 0  # signée, non auditée : elle ne part pas
     desk.run(running, EXPIRY)
@@ -129,7 +127,7 @@ def test_a_held_audit_lock_stops_an_opening_and_never_an_exit(desk: PgDesk) -> N
     desk.publish(SESSION)
     desk.run(running, 1)
     assert statuses(desk) == [EXPIRED, FILLED] and len(broker.positions()) == 1
-    with held(desk, audit, key=key):
+    with held(desk, audit):
         desk.run(running, 1)
     assert statuses(desk) == [EXPIRED, FILLED, FILLED] and broker.positions() == ()
     assert desk.run(running, 2)[-1].phase is Phase.RUNNING

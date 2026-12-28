@@ -218,6 +218,10 @@ class TimestampNormalizer:
         self._contradiction: ProbeResult | None = None
 
     @property
+    def account_ref(self) -> str:
+        return self._account_ref
+
+    @property
     def convention(self) -> TimestampConvention:
         return self._convention
 

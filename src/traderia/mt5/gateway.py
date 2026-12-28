@@ -3,18 +3,26 @@
 ``AccountGateway`` se place entre le répartiteur (``dispatch.Dispatcher``) et le journal des commandes : le répartiteur
 la reçoit comme journal, et ``entry_doubts`` comme contrôle d'entrée.
 
-- **Fermée** : au démarrage, et après une écriture du journal en échec ou incertaine. Rien ne part et rien ne s'écrit,
-  sorties comprises : aucun envoi sans journal. Seule une reconstruction complète (``rebuild``) la rouvre. Tant qu'elle
-  échoue, le stop serveur et le gardien sont les seules protections du compte.
+- **Fermée** : au démarrage, et après une écriture du journal en échec ou incertaine, sauf l'issue d'une entrée
+  réconciliée (plus bas). Rien ne part et rien ne s'écrit, sorties comprises : aucun envoi sans journal. Seule une
+  reconstruction complète (``rebuild``) la rouvre. Tant qu'elle échoue, le stop serveur et le gardien sont les seules
+  protections du compte.
 - **Sorties seules** (``exits_open``) : une commande du compte est sans issue certaine, ou sa suite est abîmée. Une
   fermeture, une réduction, une annulation ou un stop resserré part ; une entrée est annulée, car gardée elle partirait
-  plus tard à un ancien prix.
+  plus tard à un ancien prix. Un déplacement de stop ``UNKNOWN`` levé en base ne compte plus (ADR 0048, amendement 1).
 - **Ouverte aux entrées** (``entries_open``) : la passerelle n'a plus de doute **pour ce qui la concerne**. Une entrée
   ne part que si le carnet des sorties se dit ouvert lui aussi, et si le contrôle d'entrée n'a aucun doute.
 
 Avant un envoi, un refus certain du journal (rien n'est écrit, rien n'est parti) ne retient que les entrées, jusqu'à la
 relecture du journal (``open_entries``) : une entrée refusée ne doit pas retenir une fermeture. Après un envoi, tout
-échec d'écriture ferme la passerelle, même un refus certain : la base garde ``SENDING``.
+échec d'écriture ferme la passerelle, même un refus certain : la base garde ``SENDING``. Deux exceptions, pour l'issue
+d'une entrée écrite **avec son numéro** (``move_entry``), sinon un numéro refusé retiendrait les sorties :
+
+- **juste après l'envoi**, la passerelle écrit aussitôt l'issue seule, ``UNKNOWN``. Si la base l'accepte, elle répond et
+  elle sait que l'issue manque : seules les entrées attendent. Si elle refuse aussi, tout se ferme ;
+- **après une réconciliation**, la base garde ``UNKNOWN`` ou l'issue réglée : il n'y a rien d'autre à écrire.
+
+Dans les deux cas, ni ``UNKNOWN`` ni une issue réglée ne fait renvoyer l'ordre.
 
 Pendant une reconstruction, une commande qui refuse de façon certaine de passer ``UNKNOWN`` est **mise de côté** : elle
 reste ``SENDING``, ne repart jamais et retient les entrées, sans retenir aucune sortie. La reconstruction suivante la
@@ -32,21 +40,26 @@ balayage périodique des échéances échoue, car ce balayage écrit au journal 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import datetime
+from functools import partial
 from typing import Final, Protocol
 from uuid import UUID
 
 import structlog
 
+from traderia.core.contracts import ExecutionReport
 from traderia.core.contracts.enums import CommandStatus
 from traderia.core.ports import Clock
 
 from .dispatch import CommandJournal
+from .entry_start import StartJournal
+from .outcome_reports import EntryJournal
 
 _log = structlog.get_logger(__name__)
 
 _NO_OUTCOME: Final = "envoi sans issue écrite, constaté à la reconstruction"
+_NO_NUMBER: Final = "issue et numéro d'ordre refusés ensemble après l'envoi"
 
 
 class GatewayClosedError(RuntimeError):
@@ -70,10 +83,14 @@ class AccountJournal(CommandJournal, Protocol):
 
 
 class AccountGateway:
-    """``reread`` relit les positions et les ordres du compte ; il lève s'il ne le peut pas. ``book_open`` dit si le
+    """``reread`` relit les positions du compte ; il lève s'il ne le peut pas. Il n'exige pas la liste des ordres en
+    attente : elle ne retient aucune sortie (ADR 0058, § 5, point 9), et chaque entrée la relit. ``book_open`` dit si le
     carnet des sorties est ouvert pour ce compte ; une lecture qui lève vaut « non ». ``entry_gate`` rend les doutes du
     contrôle d'entrée (``entry_gate.EntryGate``). ``nothing_written`` dit si une erreur du journal prouve que rien n'est
-    écrit ; dans le doute, non."""
+    écrit ; dans le doute, non. ``released`` : déplacements de stop levés (``stop_move_releases``) ; illisible, aucun
+    ne l'est, et les sorties n'en dépendent pas. ``entries`` : le même journal, quand il garde aussi le numéro d'ordre
+    d'une entrée (``outcome_reports``). ``starts`` : le même encore, quand il écrit ce que le compte portait juste
+    avant l'envoi (``entry_start``)."""
 
     def __init__(
         self,
@@ -85,6 +102,9 @@ class AccountGateway:
         entry_gate: Callable[[str], tuple[str, ...]],
         nothing_written: Callable[[Exception], bool],
         clock: Clock,
+        released: Callable[[], Collection[UUID]] = frozenset,
+        entries: EntryJournal | None = None,
+        starts: StartJournal | None = None,
     ) -> None:
         self._journal = journal
         self._account_ref = account_ref
@@ -93,6 +113,9 @@ class AccountGateway:
         self._entry_gate = entry_gate
         self._nothing_written = nothing_written
         self._clock = clock
+        self._released = released
+        self._entries = entries
+        self._starts = starts
         self._exits_open = False
         self._entries_open = False
         self._thread: int | None = None  # fil de la première reconstruction
@@ -115,34 +138,98 @@ class AccountGateway:
         return self._journal.status(command_id)
 
     def move(self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str) -> None:
+        self._write(command_id, before, after, partial(self._journal.move, command_id, before, after, reason))
+
+    # --- port ``StartJournal`` des entrées ---
+
+    def start_entry(self, command_id: UUID, reason: str, numbers_before: frozenset[int]) -> None:
+        write = partial(self._start_entry, command_id, reason, numbers_before)
+        self._write(command_id, CommandStatus.PENDING, CommandStatus.SENDING, write)
+
+    def _start_entry(self, command_id: UUID, reason: str, numbers_before: frozenset[int]) -> None:
+        if self._starts is None:  # défaut de composition : rien n'est écrit, la passerelle se ferme
+            raise ValueError("aucun journal ne garde ce que le compte portait avant l'envoi")
+        self._starts.start_entry(command_id, reason, numbers_before)
+
+    # --- port ``EntryJournal`` des comptes rendus ---
+
+    def move_entry(
+        self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, report: ExecutionReport
+    ) -> bool:
+        return self._write(
+            command_id,
+            before,
+            after,
+            partial(self._move_entry, command_id, before, after, reason, report),
+            joint=True,
+        )
+
+    def _move_entry(
+        self, command_id: UUID, before: CommandStatus, after: CommandStatus, reason: str, report: ExecutionReport
+    ) -> bool:
+        if self._entries is None:  # défaut de composition : rien n'est écrit, la passerelle se ferme
+            raise ValueError("aucun journal ne garde le numéro d'ordre d'une entrée")
+        return self._entries.move_entry(command_id, before, after, reason, report)
+
+    def _write[T](
+        self,
+        command_id: UUID,
+        before: CommandStatus,
+        after: CommandStatus,
+        write: Callable[[], T],
+        *,
+        joint: bool = False,
+    ) -> T:
         self._check_thread()
         self._check_open()
         try:
-            self._journal.move(command_id, before, after, reason)
+            written = write()
         except BaseException as error:  # un arrêt brutal laisse lui aussi l'écriture incertaine
             if before is CommandStatus.PENDING and isinstance(error, Exception) and self._certain(error):
                 self._hold_entries(command_id, "refus du journal avant l'envoi")
+            elif joint and before is CommandStatus.UNKNOWN and isinstance(error, Exception):
+                self._hold_entries(command_id, "issue réconciliée non écrite")
             else:
-                self._close()
-                _log.critical(
-                    "gateway.closed",
-                    account_ref=self._account_ref,
-                    command_id=str(command_id),
-                    before=before.value,
-                    after=after.value,
-                    error=type(error).__name__,
-                )
+                self._close()  # d'abord : un arrêt brutal pendant la seconde écriture trouve tout fermé
+                try:
+                    alone = joint and before is CommandStatus.SENDING and isinstance(error, Exception)
+                    if alone and self._outcome_alone(command_id):
+                        self._exits_open = True
+                        self._hold_entries(command_id, "issue et numéro non écrits ensemble")
+                finally:
+                    if not self._exits_open:
+                        _log.critical(
+                            "gateway.closed",
+                            account_ref=self._account_ref,
+                            command_id=str(command_id),
+                            before=before.value,
+                            after=after.value,
+                            error=type(error).__name__,
+                        )
             raise
         if after is CommandStatus.UNKNOWN:
             self._hold_entries(command_id, "issue inconnue")
+        return written
+
+    def _outcome_alone(self, command_id: UUID) -> bool:
+        """Écrit ``UNKNOWN`` sans numéro, juste après un envoi. ``False`` : la base ne répond pas, ou elle refuse, par
+        exemple parce que l'écriture commune avait tenu."""
+        if self._entries is None:  # défaut de composition
+            return False
+        try:
+            self._journal.move(command_id, CommandStatus.SENDING, CommandStatus.UNKNOWN, _NO_NUMBER)
+        except Exception as error:
+            _log.warning("gateway.unknown_not_written", account_ref=self._account_ref, error=type(error).__name__)
+            return False
+        return True
 
     # --- ouverture ---
 
     def rebuild(self) -> bool:
         """Refait tout depuis le journal et le courtier, dans cet ordre : une commande restée ``SENDING`` devient
-        ``UNKNOWN``, les commandes échues expirent, puis les positions et les ordres sont relus, après la dernière
-        écriture. Un échec laisse la passerelle fermée et rend ``False`` ; l'essai suivant reprend du début. Seule
-        exception : une commande mise de côté."""
+        ``UNKNOWN``, les commandes échues expirent, puis les positions sont relues, après la dernière écriture. Un échec
+        laisse la passerelle fermée et rend ``False`` ; l'essai suivant reprend du début. Seule exception : une commande
+        mise de côté."""
         if self._thread is None:
             self._thread = threading.get_ident()
         self._check_thread()
@@ -158,7 +245,7 @@ class AccountGateway:
         except Exception as error:  # jamais silencieux ; le texte de l'erreur peut nommer un serveur
             _log.critical("gateway.rebuild_failed", account_ref=self._account_ref, error=type(error).__name__)
             return False
-        self._exits_open, self._entries_open = True, not unsettled
+        self._exits_open, self._entries_open = True, not self._waited(unsettled)
         self._tell_set_aside(refused, unsettled)
         _log.info("gateway.rebuilt", account_ref=self._account_ref, entries_open=self._entries_open)
         return True
@@ -190,11 +277,23 @@ class AccountGateway:
         if not self._exits_open:
             return False
         try:
-            self._entries_open = not self._journal.unsettled(self._account_ref)
+            self._entries_open = not self._waited(self._journal.unsettled(self._account_ref))
         except Exception as error:
             self._entries_open = False
             _log.warning("gateway.entries_unreadable", account_ref=self._account_ref, error=type(error).__name__)
         return self._entries_open
+
+    def _waited(self, unsettled: Mapping[UUID, CommandStatus | None]) -> frozenset[UUID]:
+        """Commandes que les entrées attendent encore. Seule une commande ``UNKNOWN`` peut être levée."""
+        unknown = frozenset(key for key, state in unsettled.items() if state is CommandStatus.UNKNOWN)
+        if not unknown:
+            return frozenset(unsettled)
+        try:
+            released = frozenset(self._released())
+        except Exception as error:
+            _log.warning("gateway.releases_unreadable", account_ref=self._account_ref, error=type(error).__name__)
+            released = frozenset()
+        return frozenset(unsettled) - (unknown & released)
 
     # --- contrôle d'entrée du répartiteur ---
 
