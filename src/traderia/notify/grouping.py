@@ -113,6 +113,11 @@ class Grouping:
             if kind in queue.notices:
                 queue.not_before[kind] = self._monotonic() + wait_seconds
 
+    def release(self) -> None:
+        """Le canal remarche : ce qui attendait après un refus peut repartir."""
+        for queue in (self._urgent, self._others):
+            queue.not_before.clear()
+
     def _summary(self, waiting: list[Notice]) -> Message:
         chosen: list[Notice] = []
         size = 0

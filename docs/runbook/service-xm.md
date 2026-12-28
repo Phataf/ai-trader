@@ -138,7 +138,7 @@ Tant qu'un état dure, sa ligne se répète toutes les cinq minutes, sauf mentio
 | `xm_pulse.failing` | le signe de vie ne s'écrit plus : le gardien compte un silence. Fin : `xm_pulse.signs_back` | vérifier le disque et le dossier du terminal |
 | `xm_pulse.loop_frozen` | aucun passage fini depuis deux minutes : rien ne se ferme. Fin : `xm_pulse.loop_back` | si cela dure, fermer à la main ce qui doit l'être, puis relancer |
 | `xm_pulse.broken` | panne imprévue du signe de vie. Fin : `xm_pulse.whole_again` | garder le journal, puis arrêter et relancer |
-| `xm_alerts.still_closed` | entrées fermées depuis dix minutes, faute de canal d'alerte. Fin : `xm_alerts.proven` | vérifier le programme d'alerte |
+| `xm_alerts.still_closed` | entrées fermées depuis dix minutes : Telegram refuse les messages, ou rien ne prouve que les alertes marchent. Fin : `xm_alerts.proven` | vérifier Telegram et le programme d'alerte |
 | `xm_alerts.reader_dead` | la lecture des alertes est morte : aucune entrée | arrêter et relancer |
 | `xm_snapshots.late` | l'écran a deux minutes de retard ; la ligne dit pourquoi. Fin : `xm_snapshots.written_again` | regarder le terminal, pas l'écran |
 

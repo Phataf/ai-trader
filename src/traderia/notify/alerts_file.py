@@ -5,8 +5,9 @@ l'ancien ou le nouveau, jamais un mélange. Un seul programme l'écrit.
 
 - ``checked_at`` : dernier relevé **complet**. Si le chien de garde n'a pas pu lire le journal du service, il n'écrit
   pas de nouvelle heure.
-- ``remote_accepted_at`` : dernier message accepté par un canal à distance ; ``None`` si aucun.
-- ``remote_failing_since`` : premier échec depuis qu'aucun canal à distance ne marche ; ``None`` si l'un d'eux marche.
+- ``remote_accepted_at`` : dernier message accepté par Telegram ; ``None`` si aucun.
+- ``remote_failing_since`` : premier message refusé par Telegram depuis celui-là ; ``None`` si aucun. Le courriel de
+  secours ne compte pas.
 
 Aucun secret, salon, adresse, numéro de compte, serveur, prix ni texte d'erreur. Le fichier ne dit que des faits : ce
 qu'ils permettent se juge dans ``traderia.control.alerts_gate``. Il n'est pas signé : le poste est supposé sûr.
