@@ -208,12 +208,14 @@ def test_one_accepted_message_ends_the_failure(tmp_path: Path) -> None:
     assert found.remote_failing_since is None and found.remote_accepted_at == post.clock.now()
 
 
-def test_the_fallback_channel_counts_as_a_remote_channel(tmp_path: Path) -> None:
-    post = Watched(tmp_path, Channel(FAILED), Channel(SENT))
+def test_the_fallback_channel_never_hides_a_telegram_failure(tmp_path: Path) -> None:
+    email = Channel(SENT)
+    post = Watched(tmp_path, Channel(FAILED), email)
     stop_notice(post)
     for _ in range(3):
         found = post.turn(600)
-    assert found.remote_failing_since is None and found.remote_accepted_at is not None
+    assert email.texts and found.remote_accepted_at is None
+    assert found.remote_failing_since == START + timedelta(minutes=10)
 
 
 def test_a_log_that_could_not_be_read_leaves_the_file_as_it_was(tmp_path: Path) -> None:
