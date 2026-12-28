@@ -9,7 +9,8 @@ réponses recommandées. **La clé de démo ne sert jamais à un compte réel. L
 tout compte réel.** Sept précisions, acceptées le même jour, sont inscrites aux § 7, 8 et 10 et à la question 7 : remise
 à zéro de la durée d'une coupure, coupure juste après le lancement, sortie bloquée par une panne du programme,
 position sans stop dont l'entrée reste sans réponse, sortie sans prix du symbole, délai après une fermeture en échec
-certain, entrées fermées après 10 minutes sans aucun canal d'alerte.
+certain, entrées fermées après 10 minutes sans aucun canal d'alerte. Cette dernière règle est remplacée, sur décision du
+propriétaire du 2026-12-25, par une règle plus stricte : 10 minutes sans Telegram suffisent.
 
 - **Met en œuvre** pour un compte XM les ADR 0005 (chaîne d'ordre), 0044 (racine de composition), 0046 avec son
   amendement 2 (délais quand l'heure est en doute), 0048 (issues inconnues), 0055 (mémoire de l'heure, comptes
@@ -271,8 +272,8 @@ commande déjà signée ne part que si la base l'accepte.
 **Une entrée** suit la chaîne sans raccourci : `TradeIntent`, Risk Engine, Compliance Engine, `OrderCommand` signée,
 passerelle. Elle part seulement si tout est vrai au jugement, puis de nouveau juste avant l'envoi :
 
-- mandat signé en vigueur, stratégie admise par une décision signée. Le statut de simulation n'est jamais accepté pour
-  un compte XM ;
+- mandat signé en vigueur, et stratégie admise par une décision signée ou, pour un ordre de recette seulement, statut de
+  recette de l'ADR 0059. Le statut de simulation n'est jamais accepté pour un compte XM ;
 - reprise finie, aucune sortie due, aucune issue inconnue, aucune position non reconnue ;
 - heure du serveur confirmée, prix récent, registre et transactions à jour ;
 - arrêt d'urgence lu et non posé, gardien vivant et conforme (`EntryGate`, jamais le contrôle de la simulation) ;
@@ -314,11 +315,29 @@ Le mode du compte de recette n'est pas encore lu. Que XM applique bien cet écar
 - **Le délai après un échec certain ne vaut jamais pour une issue inconnue** : elle est réconciliée, sans renvoi. Le
   stop serveur reste sur chaque position. Avant le premier ordre XM, l'alerte de ces échecs doit atteindre le
   propriétaire par un canal qui marche, et le marché fermé doit être traité.
-- **Une annulation d'ordre en attente suit le même délai** après un échec certain. Une issue inconnue se relit, sans
-  renvoi, comme pour une fermeture.
+- **Marché fermé.** La sortie due part d'abord, même si l'horaire dit le symbole fermé : un horaire faux ne retient
+  jamais un premier essai. Si le courtier répond « marché fermé », elle attend sans nouvel envoi, tant que le marché est
+  fermé à coup sûr ; un prix neuf du symbole la fait repartir, même si l'horaire dit fermé. Sinon elle repart, avec le
+  délai ci-dessus. Après un redémarrage, ou si sa position n'a pas été relue, elle peut faire une demande de plus.
+  L'alerte des 60 secondes part comme pour toute sortie retenue.
+- **Une annulation d'ordre en attente suit le même délai** après un échec certain, et la même règle quand le marché est
+  fermé. Une issue inconnue se relit, sans renvoi, comme pour une fermeture.
+- **Fermé à coup sûr** demande tout ceci, et au moindre doute le marché n'est pas fermé :
+  - des horaires du symbole en cours de validité. Tant que le gardien ne les exporte pas, ce sont ceux que le
+    propriétaire a relevés à l'écran, compte par compte, datés et valables 92 jours au plus
+    (`config/demo/market_sessions.yaml`) ;
+  - aucune séance sur toute la plage que peut avoir l'heure du serveur, avec une heure de marge de chaque côté. Marché
+    fermé, le dernier écart confirmé sert à borner cette plage, jamais à convertir une donnée (ADR 0055) ; aucun écart
+    jamais mesuré, et rien n'est sûr ;
+  - un prix resté le même deux minutes au moins et relu depuis deux minutes au plus. Tant qu'une sortie attend, le prix
+    de son symbole se relit une fois par minute.
 - **Coupure longue de la base : c'est le service qui pose l'arrêt d'urgence « tout fermer », après 15 minutes, et le
   gardien ferme.** Le gardien ne ferait rien de lui-même, car le signe de vie continue.
-  - La durée se compte sur des échecs répétés. Marché fermé, elle s'arrête et garde sa valeur.
+  - La durée se compte sur des échecs répétés. Marché fermé à coup sûr, elle s'arrête et garde sa valeur.
+  - **Base perdue, cette règle ne tient que deux minutes.** Chaque lecture du terminal prend d'abord sa place dans le
+    quota commun, qui est en base (ADR 0024) : aucun prix ne se relit plus. Deux minutes après le dernier prix, le
+    marché n'est donc plus tenu pour fermé, et la durée avance comme un jour ouvert. L'arrêt peut ainsi se poser un
+    jour fermé. Le propriétaire le lève avant la réouverture ; sinon tout se ferme à la réouverture.
   - Une base qui répond compte aussi comme coupée quand, à cause d'elle, aucune fermeture ne peut être décidée ou
     essayée : bail, preuve du compte ou quota refusés ou trop lents ; carnet non relu, compte non prouvé vide ;
     passerelle fermée alors qu'une fermeture est due. Une fermeture qui attend derrière une écriture refusée compte de
@@ -362,6 +381,25 @@ Le mode du compte de recette n'est pas encore lu. Que XM applique bien cet écar
   stop. Cette voie ne la ferme pas avant la preuve ; le gardien la ferme quand il est qualifié, et d'ici là le
   propriétaire le fait. **Avant tout usage, un essai prouve ce cas** : la position est vue au passage suivant, une
   alerte part, et le compte n'est jamais dit vide sans avoir relu les ordres, les transactions et les positions.
+- **Pendant une pause des entrées demandée par le propriétaire, le programme annule ses propres ordres d'ouverture en
+  attente** (décision du propriétaire du 2026-12-26). Un ordre qui s'exécute est une entrée : la pause n'en permet aucune.
+  - Seule compte une pause que le propriétaire a demandée, à l'écran, en ligne de commande ou par Telegram, et lue avec
+    certitude parmi tous les arrêts actifs. Une pause d'une autre origine, un arrêt d'urgence illisible, une alerte en
+    panne ou un prix absent ferment les entrées, sans faire commencer aucune annulation.
+  - Seuls les ordres d'ouverture du programme sont annulés. Un ordre posé à la main, ou par un autre programme, n'est
+    jamais touché : il peut encore ouvrir une position pendant la pause.
+  - Le reste d'un ordre exécuté en partie est annulé aussi (exception à l'ADR 0045, règle 2). La partie exécutée reste
+    ouverte. Un reste illisible ou incertain n'est jamais annulé à l'aveugle.
+  - Les positions gardent leur stop et leurs règles de sortie. Les fermetures passent avant ces annulations.
+  - Une annulation signée va jusqu'au bout, avec ou sans redémarrage, même si la pause est levée entre-temps. Marché
+    fermé, elle attend l'ouverture : l'ordre peut s'exécuter juste avant.
+  - Un ordre peut s'exécuter pendant son annulation : la position reste ouverte, avec son stop, et une alerte le dit.
+    Cette alerte doit atteindre le propriétaire avant le premier ordre XM.
+  - À la levée de la pause, aucun ordre annulé n'est remis. Les entrées restent fermées tant que le sort de chacun n'est
+    pas prouvé. Si le courtier ne le montre plus, le propriétaire n'a aujourd'hui aucun geste pour les rouvrir.
+  - Le motif signé reste `PENDING_EXPIRY`. Le journal dit « annulé pendant une pause », jamais « expiré ». Après un
+    redémarrage, il dit « à l'arrêt demandé ou pendant une pause », car la base ne garde pas laquelle des deux.
+  - La simulation ne change pas : elle suit l'ADR 0054, amendement 1.
 - Une fermeture qui échoue n'est jamais renvoyée. Une nouvelle décision est prise, une fois la précédente connue.
 
 **Trois cas arrêtent tout, sorties comprises** : la base dit qu'un autre programme a pris le bail ; le terminal montre
@@ -452,6 +490,7 @@ fusionnées ; la mémoire de l'heure en base, avec l'accord pour cette base ; le
 - mode d'exécution du symbole et autres caractéristiques du compte lus, puis arbitrage du propriétaire sur le pire prix
   en mode d'exécution « au marché » ; les deux refus du § 8 appelés avant chaque signature, avec un essai pour chacun ;
 - gardien compilé, chargé et qualifié, protocole 2 ; garde commune des comptes (ADR 0056) ;
+- statut de recette codé et prouvé (ADR 0059) ;
 - preuves de recette exigées ; plateforme continue en place ; mandat signé, et accord pour cet ordre.
 
 **Aucun de ces points n'est levé par ce texte.**
@@ -468,6 +507,7 @@ fusionnées ; la mémoire de l'heure en base, avec l'accord pour cette base ; le
 | Sorties | chaque cause qui ne doit pas retenir une sortie ; stop absent une fois, deux fois, illisible ; arrêt d'urgence sans copie en base ; le gardien ferme d'abord, puis l'inverse ; fermeture due pendant chaque attente |
 | Signe de vie | boucle figée ; base coupée 14 minutes, puis 15 ; base coupée et terminal injoignable ensemble ; panne qui empêche les sorties ; position étrangère ; mandat illisible ; première entrée avant lecture par le gardien |
 | Arrêt | position ouverte ; vieille demande ; ordre en attente ; base coupée |
+| Pause demandée | nos ordres annulés, ceux des autres intacts ; pause du propriétaire posée après une pause automatique ; pause automatique seule et arrêt illisible, aucune annulation ; pause levée après une annulation refusée une fois ; reste d'un ordre exécuté en partie ; ordre exécuté pendant son annulation ; marché fermé ; aucun ordre remis à la levée ; ordre d'un autre programme retiré pendant la pause, les entrées rouvrent ; le motif au journal |
 | Coupure longue | 14 et 15 minutes ; vendredi avec et sans week-end permis ; heure de fermeture inconnue ; marché fermé ; compte certainement vide ; envoi commencé juste avant la coupure ; gardien non qualifié |
 
 **L'essai central : un faux courtier qui survit à l'arrêt.** Le service est coupé à chacun de ces moments, puis un
@@ -517,19 +557,40 @@ recommandations.
    d'eux pourrait ouvrir une position que personne ne suit.
 7. **Sans voie d'alerte vivante, les entrées restent-elles fermées sur XM ?** Recommandé : oui. Le service lit un
    petit fichier du poste et exige deux choses : la surveillance a donné signe de vie depuis moins de 2 minutes,
-   **et** un canal à distance a accepté un message depuis moins de 13 heures. La seconde est nécessaire : une
-   surveillance en marche ne prouve pas qu'un message peut partir. Le délai de 13 heures est une valeur proposée, pour
-   deux messages « tout va bien » par jour. Aucune sortie n'est retenue.
+   **et** Telegram a accepté un message depuis moins de 13 heures. La seconde est nécessaire : une
+   surveillance en marche ne prouve pas qu'un message peut partir. Le délai de 13 heures est le dernier filet : un
+   message d'essai part déjà après 4 heures sans message accepté. Aucune sortie n'est retenue.
 
-   **Alertes à distance en panne.** Le service XM n'ouvre plus de position dès qu'aucun canal d'alerte à distance ne
-   marche depuis 10 minutes. La limite est atteinte à 10 minutes justes.
-   - Un seul canal qui marche suffit : si le courriel de secours fonctionne, une panne de Telegram seul n'arrête rien.
-   - Les entrées reprennent d'elles-mêmes dès qu'un message est accepté.
+   **Telegram en panne** (décision du 2026-12-25). Le service XM n'ouvre plus de position dès que Telegram refuse les
+   messages depuis 10 minutes, même si le courriel de secours fonctionne. La limite est atteinte à 10 minutes justes.
+   - Tout message que Telegram n'a pas confirmé compte comme un refus : réponse négative, absence de réponse, réponse
+     illisible. Les 10 minutes partent du premier refus depuis le dernier message accepté.
+   - Un appel léger, qui n'écrit rien au propriétaire, part toutes les 2 minutes. S'il échoue, un message d'essai
+     silencieux part aussitôt, puis toutes les 2 minutes tant que Telegram refuse. L'appel léger ne ferme rien et ne
+     rouvre rien : seul un message compte. Une panne vue par cet appel ferme les entrées en 13 minutes environ.
+   - Si l'appel léger échoue alors que les messages passent, les entrées restent ouvertes, et un message d'essai part au
+     plus toutes les 10 minutes. Une vraie panne ferme alors les entrées en 21 minutes environ.
+   - Si l'appel léger passe alors que les messages sont refusés, la panne ne se voit qu'au message d'essai suivant, qui
+     part après 4 heures sans message accepté : les entrées se ferment alors au plus tard en 4 heures et 10 minutes
+     environ.
+   - Les entrées reprennent d'elles-mêmes dès que Telegram accepte un message. Un courriel accepté ne les rouvre jamais.
+   - Le courriel dit la panne et sa fin. Une panne du courriel seul se dit par Telegram et ne ferme rien.
+   - Si Telegram demande d'attendre, aucun message ne part vers lui avant la fin du délai, une heure au plus. Les
+     alertes urgentes n'attendent pas : dès que la panne a 2 minutes, elles partent par le courriel, quand il est
+     libre.
    - Les fermetures et les stops n'attendent jamais ce contrôle.
    - La durée se compte aussi sur une horloge qui ne recule pas. La surveillance garde l'heure du début de panne à
      travers ses redémarrages.
-   - Cette limite s'ajoute aux deux autres : une surveillance de moins de deux minutes, un message accepté depuis moins
-     de treize heures. Sans preuve lisible, les entrées restent fermées.
+   - Après un redémarrage de la surveillance, aucun message ancien ne compte : les entrées restent fermées jusqu'à ce
+     que Telegram accepte un message. Le premier essai attend deux minutes, sauf au tout premier lancement. Une
+     surveillance qui redémarre sans cesse n'envoie donc pas plus d'un essai par canal et par deux minutes. Quand le
+     poste n'enregistre plus rien, une alerte peut, elle, repartir à chaque redémarrage : le lanceur espacera ceux-ci.
+   - Si le poste refuse d'enregistrer les alertes, cela se dit une fois par démarrage, deux minutes après le premier
+     refus, par Telegram, sinon par courriel. Sans rien à écrire, ce premier refus peut n'arriver qu'après quatre
+     heures. La fin se dit aussi, sauf si la surveillance a redémarré entre-temps. Un redémarrage ne rouvre pas les
+     entrées pour autant.
+   - Cette limite s'ajoute aux deux autres : une surveillance de moins de deux minutes, un message accepté par Telegram
+     depuis moins de treize heures. Sans preuve lisible, les entrées restent fermées.
 8. **Sous l'arrêt d'urgence, le programme ferme-t-il aussi une position qu'il n'a pas ouverte ?** Recommandé : oui,
    sous cet arrêt seulement. La référence le définit par « tout fermer, tout bloquer ». Partout ailleurs, il n'y
    touche pas, **même si elle n'a pas de stop** : il alerte. Le gardien fait déjà ainsi sous cet arrêt : le oui aligne

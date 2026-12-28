@@ -21,7 +21,7 @@ import { ApiPanel, SourceLine } from "./HealthOverview";
 import { MandateAccounts, noAccountToSay } from "./MandateAccounts";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
-import { StopLevel, shownLevel, stopBeatItems } from "./stopReading";
+import { StopDoubtNote, StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 type TagTone = "neutral" | "accent" | "good" | "warning" | "critical" | "muted";
 
@@ -264,6 +264,7 @@ export function RiskHealth() {
                     ]}
                   />
                   <SimulationStopNote meta={data.meta} />
+                  <StopDoubtNote meta={data.meta} stop={ks} />
                   <p className={s.note}>{m.health.noCommand}</p>
                   <SourceLine source={ks.source} readAt={data.meta.generated_at} />
                 </>

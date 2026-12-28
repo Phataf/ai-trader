@@ -45,7 +45,7 @@ import { formatUtc } from "@/lib/time";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
-import { levelName, StopLevel, shownLevel, stopBeatItems } from "./stopReading";
+import { levelName, StopDoubtNote, StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 type Tone = "critical" | "warning" | "info";
 interface Issue {
@@ -699,6 +699,7 @@ function ProtectionsPanel({ query, quiet }: { query: UseQueryResult<IntegrityRes
               ]}
             />
             <SimulationStopNote meta={data.meta} />
+            <StopDoubtNote meta={data.meta} stop={ks} />
             <p className={s.note}>{m.health.noCommand}</p>
             <SourceLine source={ks.source} readAt={data.meta.generated_at} />
           </>

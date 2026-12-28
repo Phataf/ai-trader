@@ -77,7 +77,7 @@ from .spaced_origins import SpacedOrigins
 from .xm_checks import EntryCheck, EntryChecks
 from .xm_connection import DevelopmentSession, XmConnection
 from .xm_entries import EntryRecords
-from .xm_exits import ExitParts, OrderCancelling, XmExits
+from .xm_exits import GATEWAY_READ, ExitParts, OrderCancelling, XmExits
 from .xm_failures import XmFailures
 from .xm_lease import LeaseInHand
 from .xm_mandate import XmLastMandate
@@ -386,7 +386,9 @@ class _Assembly:
         return self.control.stop_copy.confirmed(account_ref)
 
     def _reread(self) -> None:
-        self.reads.positions()
+        """Pour la passerelle, qui garde l'erreur pour elle : sans ``noting``, une panne du terminal passerait pour
+        celle de la base, et 15 minutes plus tard tout se fermerait."""
+        self.failures.noting(GATEWAY_READ, self.reads.positions)
 
     # --- envoi
 

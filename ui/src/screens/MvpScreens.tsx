@@ -56,7 +56,7 @@ import { ApiPanel } from "./HealthOverview";
 import { ServiceSessionsPanel } from "./ServiceSessionsPanel";
 import s from "./screens.module.css";
 import { SimulationStopNote, stopNotRead } from "./simulationStop";
-import { StopLevel, shownLevel, stopBeatItems } from "./stopReading";
+import { StopDoubtNote, StopLevel, shownLevel, stopBeatItems } from "./stopReading";
 
 // --- provenance -----------------------------------------------------------------------------------------------
 
@@ -944,6 +944,7 @@ function KillSwitchBody({ data }: { data: RiskResponse }) {
         ]}
       />
       <SimulationStopNote meta={data.meta} />
+      <StopDoubtNote meta={data.meta} stop={ks} />
       <p className={s.note}>{t.killSwitchNote}</p>
     </>
   );
