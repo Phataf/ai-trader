@@ -57,7 +57,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import PureWindowsPath
 from types import MappingProxyType
-from typing import Any, Final, Protocol
+from typing import Any, ClassVar, Final, Protocol
 
 import structlog
 
@@ -232,6 +232,9 @@ class MarketReads:
 class Observation:
     """Une observation, une seule session, aucune reprise. ``open``, puis des lots, puis ``close``."""
 
+    ACCOUNTS: ClassVar[tuple[str, ...]] = OBSERVABLE_ACCOUNTS
+    """Comptes acceptés. Seule la lecture unique des caractéristiques de R (``r_symbol_launch``) a sa propre liste."""
+
     def __init__(
         self,
         module: object,
@@ -243,7 +246,7 @@ class Observation:
         history_baseline: bool = True,
         account: str = OBSERVED_ACCOUNT,
     ) -> None:
-        if account not in OBSERVABLE_ACCOUNTS or config.account_ref != account:
+        if account not in self.ACCOUNTS or config.account_ref != account:
             raise ObservationStoppedError("ACCOUNT_NOT_OBSERVABLE")
         self._expected = config.require_filled()
         self._path = PureWindowsPath(config.terminal_path)
@@ -257,7 +260,7 @@ class Observation:
         self._machine = machine
         self._clock = clock
         self._history_baseline = history_baseline
-        self._alone = account != OBSERVED_ACCOUNT  # B et C : aucun autre terminal en marche
+        self._alone = account != OBSERVED_ACCOUNT  # tout autre compte que A : aucun autre terminal en marche
         self._known: frozenset[tuple[str, int]] | None = None  # historique au rattachement ; None : aucun
         self._open = False
         self._attached = False

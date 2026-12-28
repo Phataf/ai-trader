@@ -50,13 +50,23 @@ Personne n'a de réglage à poser. Si l'une manque quand même, il refuse à l'�
 | Étape refusée | Sens | Que faire |
 | --- | --- | --- |
 | `SCOPE` | ce compte, cette base ou ce courtier ne sont pas ceux permis | ne pas insister : relire la configuration |
-| `READ_LOCK` | une autre lecture MetaTrader 5 est en cours sur ce poste | attendre sa fin |
+| `READ_LOCK` | une autre lecture MetaTrader 5 est en cours sur ce poste, ou le service y tourne déjà, peut-être figé | chercher le service avant tout ; une lecture finit seule ; un service figé se ferme à la main (voir plus bas), puis attendre 30 secondes |
 | `DECLARATION` | heure du serveur absente ou déclarée en UTC, ou numéro du programme hors des bornes (1 à 2 147 483 647) | corriger la déclaration |
 | `DATABASE` | mauvaise base, mauvaise version, rôles ou limites de durée absents | vérifier PostgreSQL (`postgresql.md`) |
 | `TERMINAL` | terminal fermé, lancé deux fois, ou tenu par un autre programme | chercher l'autre programme avant tout, puis ouvrir le bon terminal, un seul ; après l'avoir arrêté, attendre 30 secondes |
 | `LEASE` | compte inconnu de la base, ou déjà servi par un autre programme | chercher l'autre service avant tout ; après l'avoir arrêté, attendre 30 secondes |
 | `CONNECTION` | le terminal ne montre pas le compte attendu, ou ne répond pas | vérifier le compte affiché |
 | `ASSEMBLY` | une pièce obligatoire manque, ou parle d'un autre compte, d'une autre heure ou d'un autre numéro | aucun geste : c'est un défaut du programme |
+
+**Un service figé ne se remplace pas tout seul.** Il garde son terminal, et le suivant est refusé. D'ici là, aucune
+fermeture ne part : le stop protège, puis le gardien quand il sera qualifié.
+
+Avant de le fermer, vérifier qu'il est figé : le téléphone a dit que le service ne donne plus de nouvelles, ou son
+journal n'a plus aucune ligne `exit_alert.watching` depuis trois minutes. Sinon, il travaille : le laisser, et ne pas
+relancer.
+
+Le geste : fermer la fenêtre où il tourne. Si elle résiste, dans le Gestionnaire des tâches, « Fin de l'arborescence
+des processus » sur sa ligne Python. En dernier recours, redémarrer le poste. Attendre 30 secondes, puis relancer.
 
 ## Arrêter
 
@@ -161,6 +171,17 @@ Tant qu'un état dure, sa ligne se répète toutes les cinq minutes, sauf mentio
 | `mandate_exits.holding_unknown` | la durée d'une position ne se calcule pas, faute d'heure sûre du serveur | regarder la position ; la fermer à la main si sa durée est passée |
 | `undated_price.still` | l'heure du prix n'est pas sûre depuis trop longtemps ; les fermetures partent quand même | regarder l'heure du poste et le symbole dans MetaTrader 5 |
 | `xm_prices.lasting` | aucun prix lisible depuis dix minutes, marché ouvert, ou deux symboles en pause. Fin : `xm_prices.back` | regarder le symbole dans MetaTrader 5 |
+
+## Une intention qui attend, puis se refuse
+
+Une intention reste dans la file pendant que ses faits se lisent. Si cela dure trop, elle est refusée, sans danger pour
+les positions. Ces lignes ne sont pas critiques.
+
+| Événement | Sens | Que faire |
+| --- | --- | --- |
+| `xm_entry_wait.over` | elle a trop attendu. `reason` et `quota_busy` disent si le quota était occupé ; `in_a_row` compte celles qui se suivent | une seule : rien. Plusieurs de suite : trop de symboles ou d'intentions pour le quota ; garder le journal |
+| `xm_facts.too_many_symbols` | trop de symboles à lire pour une même entrée (`most_symbols`, dans `config/ops/xm-entries.yaml`) | fermer des positions ou retirer des ordres en attente ; ne pas changer la limite sans mesure |
+| `xm_next_intent.unread` | la file ou une issue ne se lit pas en base ; l'intention reste en place | si la ligne revient, vérifier PostgreSQL |
 
 ## Limites
 

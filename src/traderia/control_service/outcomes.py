@@ -43,6 +43,8 @@ class NotJudgedCode(StrEnum):
     RISK_INPUT_UNKNOWN = "RISK_INPUT_UNKNOWN"  # cause : ``RiskInputCode``
     ORDER_TYPE_NOT_SIMULATED = "ORDER_TYPE_NOT_SIMULATED"  # service simulé : ouvertures au marché seulement
     ORDER_TYPE_NOT_HANDLED = "ORDER_TYPE_NOT_HANDLED"  # service XM : idem, aucune autre entrée ne sait se relire
+    PRICE_NOT_BOUNDED = "PRICE_NOT_BOUNDED"  # mode d'exécution qui ignore l'écart demandé : rien ne borne le prix
+    INTENT_EXPIRED = "INTENT_EXPIRED"  # échue dans la file, avant d'être jugée : rien ne s'est lu pour elle
     DECISIONS_MISMATCH = (
         "DECISIONS_MISMATCH"  # décisions d'une autre intention, ou compte qui n'est pas celui du service
     )
