@@ -51,6 +51,7 @@ import {
   MOCK_REFUSALS,
   MOCK_RESULTS,
 } from "@/mocks/mvp";
+import { CycleSummary } from "./CycleSummary";
 import { ApiPanel } from "./HealthOverview";
 import { ServiceSessionsPanel } from "./ServiceSessionsPanel";
 import s from "./screens.module.css";
@@ -550,6 +551,7 @@ export function SimulationScreen() {
         <MockSimulation />
       ) : (
         <>
+          <CycleSummary />
           <OperationalSimulation />
           <ServiceSessionsPanel />
         </>
