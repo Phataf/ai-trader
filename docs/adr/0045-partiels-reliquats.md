@@ -40,6 +40,9 @@ n'accompagne ce texte : la correction vient dans une PR distincte.
      s'applique. Si le reliquat est exécuté en totalité, la réconciliation donne `FILLED`.
    - Aucune annulation automatique du reliquat : la décision du propriétaire retient l'attente. Une annulation reste
      possible comme commande de gestion décidée et signée, qui réduit le risque.
+   - **Exception, pour un compte XM** (décision du propriétaire du 2026-12-26) : pendant une pause des entrées qu'il a
+     demandée, le programme annule ce reste. La partie exécutée est gardée (ADR 0058, § 8). Hors pause et hors arrêt,
+     rien ne change.
 3. **Jamais de renvoi.** Compléter le volume serait une nouvelle décision, sous un nouveau `command_id`, jugée par les
    deux moteurs. Ni la réconciliation, ni le registre, ni la passerelle n'envoient quoi que ce soit.
 4. **Même règle pour une `ManagementCommand` qui exécute un volume** (fermeture totale ou partielle). Un stop déplacé

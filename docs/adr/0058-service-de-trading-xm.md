@@ -363,6 +363,25 @@ Le mode du compte de recette n'est pas encore lu. Que XM applique bien cet écar
   stop. Cette voie ne la ferme pas avant la preuve ; le gardien la ferme quand il est qualifié, et d'ici là le
   propriétaire le fait. **Avant tout usage, un essai prouve ce cas** : la position est vue au passage suivant, une
   alerte part, et le compte n'est jamais dit vide sans avoir relu les ordres, les transactions et les positions.
+- **Pendant une pause des entrées demandée par le propriétaire, le programme annule ses propres ordres d'ouverture en
+  attente** (décision du propriétaire du 2026-12-26). Un ordre qui s'exécute est une entrée : la pause n'en permet aucune.
+  - Seule compte une pause que le propriétaire a demandée, à l'écran, en ligne de commande ou par Telegram, et lue avec
+    certitude parmi tous les arrêts actifs. Une pause d'une autre origine, un arrêt d'urgence illisible, une alerte en
+    panne ou un prix absent ferment les entrées, sans faire commencer aucune annulation.
+  - Seuls les ordres d'ouverture du programme sont annulés. Un ordre posé à la main, ou par un autre programme, n'est
+    jamais touché : il peut encore ouvrir une position pendant la pause.
+  - Le reste d'un ordre exécuté en partie est annulé aussi (exception à l'ADR 0045, règle 2). La partie exécutée reste
+    ouverte. Un reste illisible ou incertain n'est jamais annulé à l'aveugle.
+  - Les positions gardent leur stop et leurs règles de sortie. Les fermetures passent avant ces annulations.
+  - Une annulation signée va jusqu'au bout, avec ou sans redémarrage, même si la pause est levée entre-temps. Marché
+    fermé, elle attend l'ouverture : l'ordre peut s'exécuter juste avant.
+  - Un ordre peut s'exécuter pendant son annulation : la position reste ouverte, avec son stop, et une alerte le dit.
+    Cette alerte doit atteindre le propriétaire avant le premier ordre XM.
+  - À la levée de la pause, aucun ordre annulé n'est remis. Les entrées restent fermées tant que le sort de chacun n'est
+    pas prouvé. Si le courtier ne le montre plus, le propriétaire n'a aujourd'hui aucun geste pour les rouvrir.
+  - Le motif signé reste `PENDING_EXPIRY`. Le journal dit « annulé pendant une pause », jamais « expiré ». Après un
+    redémarrage, il dit « à l'arrêt demandé ou pendant une pause », car la base ne garde pas laquelle des deux.
+  - La simulation ne change pas : elle suit l'ADR 0054, amendement 1.
 - Une fermeture qui échoue n'est jamais renvoyée. Une nouvelle décision est prise, une fois la précédente connue.
 
 **Trois cas arrêtent tout, sorties comprises** : la base dit qu'un autre programme a pris le bail ; le terminal montre
@@ -469,6 +488,7 @@ fusionnées ; la mémoire de l'heure en base, avec l'accord pour cette base ; le
 | Sorties | chaque cause qui ne doit pas retenir une sortie ; stop absent une fois, deux fois, illisible ; arrêt d'urgence sans copie en base ; le gardien ferme d'abord, puis l'inverse ; fermeture due pendant chaque attente |
 | Signe de vie | boucle figée ; base coupée 14 minutes, puis 15 ; base coupée et terminal injoignable ensemble ; panne qui empêche les sorties ; position étrangère ; mandat illisible ; première entrée avant lecture par le gardien |
 | Arrêt | position ouverte ; vieille demande ; ordre en attente ; base coupée |
+| Pause demandée | nos ordres annulés, ceux des autres intacts ; pause du propriétaire posée après une pause automatique ; pause automatique seule et arrêt illisible, aucune annulation ; pause levée après une annulation refusée une fois ; reste d'un ordre exécuté en partie ; ordre exécuté pendant son annulation ; marché fermé ; aucun ordre remis à la levée ; ordre d'un autre programme retiré pendant la pause, les entrées rouvrent ; le motif au journal |
 | Coupure longue | 14 et 15 minutes ; vendredi avec et sans week-end permis ; heure de fermeture inconnue ; marché fermé ; compte certainement vide ; envoi commencé juste avant la coupure ; gardien non qualifié |
 
 **L'essai central : un faux courtier qui survit à l'arrêt.** Le service est coupé à chacun de ces moments, puis un

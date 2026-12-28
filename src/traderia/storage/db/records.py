@@ -592,6 +592,18 @@ class ContractStore:
         ).all()
         return tuple(_load(ManagementCommand, row.payload, row.payload_sha256, "management_commands") for row in rows)
 
+    def cancellations(self, account_ref: str) -> tuple[ManagementCommand, ...]:
+        """Toutes les annulations d'ordres en attente signées pour ce compte, dans l'ordre de leur date signée."""
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT payload, payload_sha256 FROM tia.management_commands "
+                    "WHERE account_ref = :a AND action = 'CANCEL_PENDING' ORDER BY created_at, command_id"
+                ),
+                {"a": account_ref},
+            ).all()
+        return tuple(_load(ManagementCommand, row.payload, row.payload_sha256, "management_commands") for row in rows)
+
     def position_tickets(
         self, account_ref: str, position_identifier: int, position_ticket: int, *, connection: Connection
     ) -> PositionTickets:
