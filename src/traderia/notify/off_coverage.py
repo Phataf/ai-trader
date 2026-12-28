@@ -33,7 +33,7 @@ from traderia.observability.logging import get_logger
 from .delivery import H_NOTIFY_MAX_AGE_SECONDS, H_NOTIFY_MAX_ATTEMPTS, DeliveryOutcome, DeliveryStatus, Notifier
 from .messages import Notification, NotificationKind, OffCoverageEpisode
 
-_DELIVERED: Final = frozenset({DeliveryStatus.SENT, DeliveryStatus.DUPLICATE})
+_DELIVERED: Final = frozenset({DeliveryStatus.SENT, DeliveryStatus.DUPLICATE, DeliveryStatus.ACCEPTED})
 _ALERTS: Final = frozenset({OffCoverageEpisode.STARTED, OffCoverageEpisode.REPEATED})
 
 

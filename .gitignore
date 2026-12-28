@@ -36,6 +36,9 @@ config/**/*.secret.*
 config/real/*.yaml
 config/real/*.json
 config/demo/accounts.yaml
+# Adresses de courriel du propriétaire : seul l'exemple, sans adresse, est versionné
+config/demo/notify*.y*ml
+!config/demo/notify.example.yaml
 config/ui/d11.local.yaml
 config/ops/*.local.json
 !config/keys/*.pub

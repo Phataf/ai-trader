@@ -1,8 +1,14 @@
 """Flux chaîné en ajout seul sur PostgreSQL (ADR 0033) : mêmes règles et même empreinte que le journal fichier du
 jalon 1.1, pour que les registres, le budget global et l'audit gardent leurs tests.
 
-- Un ajout se fait dans **une** transaction, sous un verrou consultatif propre au flux (``pg_advisory_xact_lock``) :
-  aucune bifurcation, même entre processus ; la contrainte ``PRIMARY KEY (stream, seq)`` le garantit en plus.
+- **Registres et budget** : un ajout se fait dans **une** transaction, sous un verrou consultatif propre au flux
+  (``pg_advisory_xact_lock``) : aucune bifurcation, même entre processus ; la contrainte ``PRIMARY KEY (stream, seq)``
+  le garantit en plus.
+- **Audit** (``FREE_TABLES``) : aucun verrou n'est gardé pendant que le programme prépare la ligne. Un programme figé à
+  ce moment ne retient donc l'audit de personne, ni une fermeture. La ligne s'écrit en une instruction que la base
+  valide elle-même ; si un autre programme a pris ce numéro, rien n'est écrit, et tout recommence depuis la nouvelle
+  tête, dans les bornes de ``Retries``. **Une réponse perdue ne se recommence jamais** : la ligne est peut-être écrite,
+  et l'événement s'inscrirait deux fois.
 - Si ``build`` lève une exception, la transaction est annulée : rien n'est écrit.
 - Le corps est stocké en texte JSON exact (``body_json``) ; l'empreinte se calcule sur sa forme canonique, comme dans
   le fichier. La lecture revérifie toute la chaîne ; un ajout revérifie l'enregistrement de tête.
@@ -16,6 +22,7 @@ import hashlib
 import json
 import re
 import stat
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,7 +45,24 @@ from traderia.storage.chained_log import (
 )
 
 CHAIN_TABLES: Final = frozenset({"document_registry", "loss_budget_journal", "audit_events", "checkpoint_log"})
+FREE_TABLES: Final = frozenset({"audit_events"})
 _STREAM: Final = re.compile(r"^[a-z0-9][a-z0-9:._\-]{2,80}$")
+
+
+class ChainBusyError(RuntimeError):
+    """D'autres programmes ont pris le numéro suivant à chaque essai : rien n'est écrit."""
+
+
+@dataclass(frozen=True, slots=True)
+class Retries:
+    """Reprises d'un ajout sans verrou dont le numéro vient d'être pris. ``times`` : ``None``, le temps seul borne."""
+
+    seconds: float = 2.0
+    times: int | None = None
+
+
+SERVICE_RETRIES: Final = Retries(times=5)
+"""Pour un service : la signature d'une fermeture ne vaut que 30 secondes, et l'audit ne doit pas les user."""
 
 
 def advisory_key(*parts: str) -> int:
@@ -90,8 +114,11 @@ class _Records(Sequence[Record]):
     def _load(self) -> list[Record]:
         if self._all is None:
             rows = self._conn.execute(
-                text(f"SELECT seq, prev_hash, hash, body_json FROM tia.{self._table} WHERE stream = :s ORDER BY seq"),  # noqa: S608 - table d'une liste fermée
-                {"s": self._stream},
+                text(
+                    f"SELECT seq, prev_hash, hash, body_json FROM tia.{self._table} "  # noqa: S608 - table d'une liste fermée
+                    "WHERE stream = :s AND seq < :n ORDER BY seq"  # sans verrou, d'autres lignes ont pu suivre
+                ),
+                {"s": self._stream, "n": self._count},
             )
             records = [_record(row, self._name) for row in rows]
             _verify(records, self._name)
@@ -123,12 +150,23 @@ class _Records(Sequence[Record]):
 
 
 class PgChainedStream:
-    def __init__(self, engine: Engine, table: str, stream: str) -> None:
+    """``retries`` et ``monotonic`` ne servent qu'aux ajouts sans verrou."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        table: str,
+        stream: str,
+        *,
+        retries: Retries = Retries(),
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
         if table not in CHAIN_TABLES:
             raise ValueError(f"table chaînée inconnue : {table}")
         if not _STREAM.fullmatch(stream):
             raise ValueError(f"nom de flux invalide : {stream!r}")
         self._engine, self._table, self._stream = engine, table, stream
+        self._retries, self._monotonic = retries, monotonic
 
     @property
     def name(self) -> str:
@@ -159,31 +197,57 @@ class PgChainedStream:
         return Checkpoint(records[-1].seq, records[-1].hash) if records else None
 
     def append(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record:
+        """Sur l'audit, ``build`` peut être appelée plusieurs fois : seul son dernier résultat est écrit."""
+        if self._table in FREE_TABLES:
+            return self._append_free(build)
         with self._engine.begin() as connection:
             connection.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": advisory_key(self._table, self._stream)})
-            records = _Records(connection, self._table, self._stream, self.name)
-            body = dict(build(records))
-            last = records[-1] if len(records) else None
-            seq = len(records)
-            prev = last.hash if last is not None else GENESIS
-            try:
-                digest = record_hash(seq, prev, body)
-            except CanonicalizationError as exc:
-                raise ValueError("corps d'enregistrement non canonique") from exc
-            connection.execute(
-                text(
-                    f"INSERT INTO tia.{self._table} (stream, seq, prev_hash, hash, body_json) "  # noqa: S608 - table d'une liste fermée
-                    "VALUES (:stream, :seq, :prev, :hash, :body)"
-                ),
-                {
-                    "stream": self._stream,
-                    "seq": seq,
-                    "prev": prev,
-                    "hash": digest,
-                    "body": json.dumps(body, ensure_ascii=False, separators=(",", ":")),
-                },
-            )
-            return Record(seq=seq, prev=prev, body=body, hash=digest)
+            record = self._next(connection, build)
+            self._insert(connection, record)
+            return record
+
+    def _append_free(self, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record:
+        started, taken = self._monotonic(), 0
+        with self._engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            while True:
+                record = self._next(connection, build)
+                if self._insert(connection, record):
+                    return record
+                taken += 1
+                limit = self._retries.times
+                late = self._monotonic() - started >= self._retries.seconds
+                if late or (limit is not None and taken > limit):
+                    raise ChainBusyError(f"{self.name} : numéro pris {taken} fois de suite, rien n'est écrit")
+
+    def _next(self, connection: Connection, build: Callable[[Sequence[Record]], Mapping[str, Any]]) -> Record:
+        records = _Records(connection, self._table, self._stream, self.name)
+        body = dict(build(records))
+        last = records[-1] if len(records) else None
+        seq = len(records)
+        prev = last.hash if last is not None else GENESIS
+        try:
+            digest = record_hash(seq, prev, body)
+        except CanonicalizationError as exc:
+            raise ValueError("corps d'enregistrement non canonique") from exc
+        return Record(seq=seq, prev=prev, body=body, hash=digest)
+
+    def _insert(self, connection: Connection, record: Record) -> bool:
+        """``False`` : ce numéro est déjà pris, et rien n'est écrit. Sous le verrou, cela n'arrive pas."""
+        free = " ON CONFLICT (stream, seq) DO NOTHING" if self._table in FREE_TABLES else ""
+        done = connection.execute(
+            text(
+                f"INSERT INTO tia.{self._table} (stream, seq, prev_hash, hash, body_json) "  # noqa: S608 - table d'une liste fermée
+                f"VALUES (:stream, :seq, :prev, :hash, :body){free}"
+            ),
+            {
+                "stream": self._stream,
+                "seq": record.seq,
+                "prev": record.prev,
+                "hash": record.hash,
+                "body": json.dumps(record.body, ensure_ascii=False, separators=(",", ":")),
+            },
+        )
+        return done.rowcount == 1
 
 
 @dataclass(frozen=True, slots=True)

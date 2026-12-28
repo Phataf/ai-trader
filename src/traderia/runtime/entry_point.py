@@ -61,6 +61,7 @@ from traderia.storage.db.command_journal import CommandJournalError, CommandJour
 from traderia.storage.db.settings import DatabaseSettings
 from traderia.storage.db.simulation import (
     SimulationDatabaseRefusedError,
+    cap_idle_transactions,
     connect_with_limits,
     open_simulation_engine,
 )
@@ -133,8 +134,14 @@ def state_folder(settings: SimulatedSettings) -> str:
     return f"Dossier de l'arrêt d'urgence et des demandes d'arrêt : {settings.directory.resolve()}"
 
 
+def _connect(settings: DatabaseSettings, role: str) -> Engine:
+    """La limite d'inactivité se pose ici, avant la première connexion : celle que la garde ouvre reste en service."""
+    engine = connect_with_limits(settings, role)
+    return cap_idle_transactions(engine, role) if role == EXECUTION_ROLE else engine
+
+
 def _engine(settings: DatabaseSettings, role: str) -> Engine:
-    return open_simulation_engine(settings, role, connect=connect_with_limits)
+    return open_simulation_engine(settings, role, connect=_connect)
 
 
 def open_world(market: SimulationMarket, clock: Clock) -> SimulatedWorld:

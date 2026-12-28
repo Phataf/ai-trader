@@ -12,12 +12,13 @@ première lecture complète ouvre le compte, car l'ouvrir ne conclut aucune abse
 
 ``None`` n'est jamais « aucune sortie due » : le juge des entrées refuse alors de juger (173-Q3).
 
-**Sortie décidée à tout moment** (``exit_decided``). Aucune sortie n'est retenue par l'état du carnet, ni par son
-absence : la sortie part toujours, et son émission ne lit jamais le carnet. Avant la bascule, le devoir s'écrit en ajout
-seul, sans lire, et se garde avec son numéro ; la relecture se fait par rattrapage (tout, puis les queues écrites
-entre-temps), sans verrou pendant les entrées-sorties ; la bascule, sous un verrou court et sans entrée-sortie, fusionne
-les ajouts gardés dont le numéro dépasse le dernier relu et ignore les autres, déjà relus. ``exit_decided`` n'attend
-donc jamais une relecture. Une écriture qui échoue ne retient pas la sortie : journal critique.
+**Sortie décidée à tout moment** (``exit_decided``). Décider n'attend jamais le carnet. **Envoyer, si** : les boucles
+lisent les fermetures dues au carnet et ne signent rien sans lui ; une décision pas encore écrite part donc une fois son
+écriture confirmée. Avant la bascule, le devoir s'écrit en ajout seul, sans lire, et se garde avec son numéro ; la
+relecture se fait par rattrapage (tout, puis les queues écrites entre-temps), sans verrou pendant les entrées-sorties ;
+la bascule, sous un verrou court et sans entrée-sortie, fusionne les ajouts gardés dont le numéro dépasse le dernier
+relu et ignore les autres, déjà relus. ``exit_decided`` n'attend donc jamais une relecture. Une écriture qui échoue
+laisse un journal critique et se reprend au passage suivant.
 
 **Verrou par compte** (S5). Les lectures des positions, les décisions de sortie et ``exits_due`` d'un même compte se
 font sous le verrou de ce compte : une passe d'entrée ne lit jamais le carnet pendant qu'une fin de sortie du compte
@@ -26,12 +27,17 @@ travail d'un compte ; il ne borne aucune durée : si le fil qui le tient est sus
 
 **Identité du compte.** Une photographie d'un autre compte que celui annoncé est refusée (journal critique, rien ne
 change, elle ne compte pas pour une preuve d'absence) ; une sortie décidée pour un compte non attendu n'est pas écrite
-(journal critique ; la sortie part quand même).
+(journal critique) : absente du carnet, elle ne part pas non plus.
 
 **Écriture à issue inconnue.** Une écriture qui lève a pu aboutir. L'événement est gardé et repris **tel quel**, avec
 son ``event_id``, au prochain passage du compte : le journal rend alors son numéro sans rien ajouter, et aucun second
 événement n'est créé. Tant qu'une ouverture n'est pas confirmée, ``exits_due`` rend ``None`` pour ce compte (aucune
 entrée jugée) ; tant qu'une fin ne l'est pas, la sortie reste due.
+
+**Décision mise de côté** (``put_off``). Tant que la base refuse d'écrire, une décision peut n'avoir aucun événement,
+même en attente : une écriture plus ancienne du compte passe d'abord. Elle se reprend au passage suivant, avec une heure
+neuve. Son ticket, l'identifiant de sa position et l'heure du premier refus se gardent ici **pour l'alerte seulement** :
+rien ne s'écrit, ne part, ne se retient ni ne se compte d'après eux.
 
 **Limites.** L'alerte au propriétaire n'est ici qu'un journal critique : ``control_service`` n'importe pas
 ``traderia.notify``, et le relais se branche avec l'émission des sorties. Rien ne branche ce module sur un adaptateur
@@ -102,6 +108,11 @@ class ExitRecovery:
         self._absence = AbsenceWatch()  # première lecture sans la position, en attente de la seconde
         self._numbers: dict[str, frozenset[PositionNumbers]] = {}  # dernière lecture complète de chaque compte
         self._told: dict[tuple[str, int, int | None], frozenset[PositionNumbers]] = {}  # doutes déjà signalés
+        self._put_off: dict[tuple[str, int, int | None], datetime] = {}  # décisions refusées : heure du premier refus
+
+    def keeps(self, account_ref: str) -> bool:
+        """Ce carnet tient les sorties de ce compte. Faux : ``exit_decided`` les refuserait toutes, sans fin."""
+        return account_ref in self._accounts
 
     @property
     def book(self) -> ExitBook | None:
@@ -114,6 +125,34 @@ class ExitRecovery:
         with self._lock:
             book, early = self._book, tuple(e for e in self._early_unconfirmed if e.account_ref == account_ref)
         return early if book is None else book.unconfirmed(account_ref)
+
+    def put_off(self, account_ref: str) -> tuple[tuple[int, datetime], ...]:
+        """Pour l'alerte seulement : tickets dont une décision n'a pas pu s'écrire, et l'heure du premier refus. Chacun
+        en sort quand le carnet relu le porte. Il peut être aussi parmi ``unconfirmed``."""
+        with self._lock:
+            book = self._book
+            if book is not None:
+                self._put_off = {
+                    (ref, ticket, identifier): at
+                    for (ref, ticket, identifier), at in self._put_off.items()
+                    if book.due_since(ref, ticket, identifier=identifier) is None
+                }
+            return tuple((ticket, since) for (ref, ticket, _), since in self._put_off.items() if ref == account_ref)
+
+    def decided_unread(self, account_ref: str) -> frozenset[int]:
+        """Pour l'alerte seulement, tant que le journal n'est pas relu : tickets des sorties décidées depuis le
+        démarrage, écrites ou non. Celles d'avant sont dans ce journal, et personne ne les connaît."""
+        with self._lock:
+            early = [event for _, event in self._early] + self._early_unconfirmed
+            opened = {e.position_ticket for e in early if isinstance(e, ExitOpened) and e.account_ref == account_ref}
+            aside = {ticket for ref, ticket, _ in self._put_off if ref == account_ref}
+            return frozenset(opened | aside)
+
+    def all_decided(self, account_ref: str) -> None:
+        """Toutes les règles sont allées au bout, et rien ne manque au carnet : une décision encore de côté n'a plus de
+        motif."""
+        with self._lock:
+            self._put_off = {key: since for key, since in self._put_off.items() if key[0] != account_ref}
 
     def phase(self, account_ref: str) -> RecoveryPhase:
         if self._book is None:
@@ -149,8 +188,8 @@ class ExitRecovery:
         return True
 
     def exit_decided(self, account_ref: str, position_ticket: int, reason: ManagementReason) -> None:
-        """Inscrit le devoir de sortie ; ne lève jamais et n'attend jamais une relecture. La sortie part quoi qu'il
-        arrive ici."""
+        """Inscrit le devoir de sortie ; ne lève jamais et n'attend jamais une relecture. Pas encore inscrite,
+        la sortie ne part pas : les boucles lisent le carnet."""
         if reason is ManagementReason.INTENT:
             _log.critical("exit_duty_not_tracked", account_ref=account_ref, position_ticket=position_ticket)
             return
@@ -161,12 +200,21 @@ class ExitRecovery:
             try:
                 self._decide(account_ref, position_ticket, reason)
             except ExitStoreError as error:
+                self._set_aside(account_ref, position_ticket)
                 _log.critical(
                     "exit_duty_not_written",
                     account_ref=account_ref,
                     position_ticket=position_ticket,
                     error_type=type(error).__name__,
                 )
+
+    def _set_aside(self, account_ref: str, position_ticket: int) -> None:
+        """Deux positions peuvent avoir porté le même ticket : chacune garde son heure. Mise de côté avant que son
+        identifiant soit lu, une décision garde l'heure de ce premier refus."""
+        identifier, now = self._identifier(account_ref, position_ticket), self._clock.now()
+        with self._lock:
+            first = self._put_off.pop((account_ref, position_ticket, None), now)
+            self._put_off.setdefault((account_ref, position_ticket, identifier), first)
 
     def _identifier(self, account_ref: str, position_ticket: int) -> int | None:
         """L'identifiant de cette position dans la dernière lecture, même égal au ticket. Celui qui décide ne connaît
@@ -262,6 +310,15 @@ class ExitRecovery:
                 self._open.add(account_ref)
                 _log.info("exit_account_open", account_ref=account_ref)
         return True
+
+    def recognise_again(self, account_ref: str) -> None:
+        """La même question, sans nouvelle lecture des positions : une preuve vient d'arriver (``SpacedOrigins``). Les
+        sorties que ce doute retenait peuvent partir au même passage."""
+        book, read = self._book, self._numbers.get(account_ref)
+        if book is None or read is None:
+            return
+        with self._accounts_locks[account_ref]:
+            self._recognise(book, account_ref, read)
 
     def _recognise(self, book: ExitBook, account_ref: str, read: frozenset[PositionNumbers]) -> None:
         """Une position d'une autre entrée signée n'attend pas l'issue d'une première fermeture qui n'est pas la sienne.

@@ -66,7 +66,7 @@ from .messages import (
 
 MAX_INTERVAL_SECONDS: Final = 3600.0
 KILL_SWITCH_SUBJECT: Final = "kill_switch"
-_DELIVERED: Final = frozenset({DeliveryStatus.SENT, DeliveryStatus.DUPLICATE})
+_DELIVERED: Final = frozenset({DeliveryStatus.SENT, DeliveryStatus.DUPLICATE, DeliveryStatus.ACCEPTED})
 
 ReportSource = Callable[[], OpsHealthReport]
 Wait = Callable[[float], bool]
@@ -140,6 +140,12 @@ class Watchdog:
     def pending(self) -> int:
         """Nombre d'envois en attente d'une nouvelle tentative."""
         return len(self._pending)
+
+    @property
+    def stop_asked(self) -> bool:
+        """Un arrêt d'urgence « tout fermer » est demandé, ou aucun niveau n'a encore été lu : dans ce doute, les
+        alertes qui en dépendent sont urgentes. Une lecture manquée garde le dernier niveau lu."""
+        return self._last_level in (None, KillSwitchLevel.CLOSE_ALL_AND_LOCK)
 
     def tick(self) -> Tick:
         report = self._source()

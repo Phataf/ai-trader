@@ -74,11 +74,13 @@ la compose encore.
 | ouverte aux entrées | toutes les commandes du compte ont une issue certaine | partent | partent si le carnet des sorties est ouvert et si le contrôle d'entrée n'a aucun doute |
 
 - **Reconstruction** (`rebuild`), dans cet ordre : `SENDING` devient `UNKNOWN`, les commandes échues expirent, les
-  positions et les ordres sont relus. Un échec laisse tout fermé ; l'essai suivant reprend du début. Une commande reçue
-  pendant ce temps reste `PENDING`, puis part ou expire.
+  positions sont relues. Un échec laisse tout fermé ; l'essai suivant reprend du début. Une commande reçue pendant ce
+  temps reste `PENDING`, puis part ou expire. La liste des ordres en attente n'y est pas exigée : elle ne retient aucune
+  sortie (ADR 0058, § 5, point 9), et chaque entrée la relit.
 - **Commande mise de côté** : si la base refuse, de façon certaine, qu'une commande passe `UNKNOWN`, la reconstruction
-  continue sans elle. Cette commande reste `SENDING`, ne repart jamais et retient les entrées ; les sorties partent. La
-  reconstruction suivante la réessaie. Un bail perdu ou une erreur incertaine laisse tout fermé.
+  continue sans elle. Cette commande reste `SENDING`, ne repart jamais et retient les entrées. Les sorties partent, sauf
+  une : si cette commande est une fermeture, aucune seconde ne part pour sa position avant la preuve de la première. La
+  reconstruction suivante réessaie la commande. Un bail perdu ou une erreur incertaine laisse tout fermé.
 - **Un seul fil** par compte : la passerelle retient celui de sa première reconstruction et refuse les autres sans rien
   écrire.
 - **Refus certain avant l'envoi** : rien n'est écrit, rien n'est parti. Les sorties continuent ; les entrées attendent
@@ -106,7 +108,7 @@ seules protections du compte. Le service devra recommencer avec un délai et une
 | `gateway.rebuild_failed` | critique | la reconstruction a échoué, tout reste fermé : vérifier PostgreSQL, puis le terminal |
 | `gateway.unknown_not_written` | avertissement | après un envoi, l'issue seule n'a pas pu s'écrire non plus : `gateway.closed` suit |
 | `gateway.command_set_aside` | critique | une commande reste `SENDING` : les entrées du compte sont retenues au moins jusqu'à la prochaine reconstruction ; ne rien corriger à la main, prévenir |
-| `gateway.entries_held` | avertissement | les entrées attendent une issue certaine ; les sorties partent |
+| `gateway.entries_held` | avertissement | les entrées attendent une issue certaine ; les sorties partent, sauf la suivante d'une position dont la fermeture est sans réponse |
 | `gateway.entries_unreadable` | avertissement | relecture du journal impossible : les entrées restent retenues |
 | `gateway.releases_unreadable` | avertissement | levées d'un déplacement de stop illisibles : aucune n'est crue, les entrées restent retenues ; les sorties partent |
 | `gateway.book_unreadable` | avertissement | carnet des sorties illisible : l'entrée est refusée |

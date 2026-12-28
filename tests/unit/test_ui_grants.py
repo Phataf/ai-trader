@@ -224,6 +224,7 @@ def test_only_two_streams_write_the_registry(tmp_path: Path) -> None:
         "cli/app.py",
         "cli/db.py",
         "runtime/simulated_stores.py",
+        "runtime/xm_stores.py",  # le service XM y lit les mandats, comme le service simulé
         "storage/db/roles.py",
         "storage/db/streams.py",
         "storage/db/truth.py",

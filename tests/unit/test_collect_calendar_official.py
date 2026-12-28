@@ -89,7 +89,8 @@ def test_a_valid_verified_list_is_read_with_the_signed_verification_time(tmp_pat
 
 
 def test_an_empty_covered_and_verified_list_is_read(tmp_path: Path) -> None:
-    s = Setup(tmp_path, cs.release_list([], residual=("US_EMPLOYMENT", "US_CPI", "EA_HICP_FLASH")))
+    start, end = datetime(2027, 2, 3, tzinfo=UTC), datetime(2027, 2, 27, tzinfo=UTC)
+    s = Setup(tmp_path, cs.release_list([], valid_from=start, valid_until=end))
     s.verify()
     outcome = s.load()
     assert outcome.calendar is not None and outcome.calendar.release_list.releases == ()
