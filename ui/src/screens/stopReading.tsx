@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import type { KillSwitchView } from "@/api/generated";
+import type { KillSwitchView, ResponseMeta } from "@/api/generated";
 import { AvailabilityTag } from "@/components/Badges";
 import { Time } from "@/components/Figures";
 import { useI18n } from "@/i18n";
 import type { Messages } from "@/i18n/fr";
+import s from "./screens.module.css";
 
 /** Le niveau à montrer : lu, ou actif et ancien. « Aucun arrêt » n'est jamais montré ancien. */
 export function shownLevel(stop: KillSwitchView): string | null {
@@ -45,4 +46,15 @@ export function stopBeatItems(
       value: <Time at={stop.service_beat_at} seconds />,
     },
   ];
+}
+
+/**
+ * Un état que le service de contrôle ne confirme pas peut être en retard sur l'arrêt réel. En simulation,
+ * `SimulationStopNote` le dit déjà.
+ */
+export function StopDoubtNote({ meta, stop }: { meta: ResponseMeta; stop: KillSwitchView }) {
+  const { m } = useI18n();
+  if (meta.environment === "SIMULATION") return null;
+  if (stop.availability !== "STALE" && stop.availability !== "UNKNOWN") return null;
+  return <p className={s.note}>{m.health.stopDoubt}</p>;
 }

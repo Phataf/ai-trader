@@ -1095,15 +1095,21 @@ try {
 } catch (error) {
   if (!(error instanceof OperationalDone)) throw error;
 } finally {
+  // Results first, clean-up after: a clean-up that fails never hides them.
+  for (const n of notes) console.log(`ok  ${n}`);
+  for (const f of failures) console.log(`ÉCHEC  ${f}`);
   cdp.close();
   browser.child.kill();
   server?.child.kill();
   await sleep(300);
-  rmSync(browser.profile, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    rmSync(browser.profile, { recursive: true, force: true, maxRetries: 5 });
+  } catch (error) {
+    // On Windows the browser's own child processes can still hold its profile.
+    console.log(`AVIS  profil temporaire du navigateur non supprimé (${error.code})`);
+  }
 }
 
-for (const n of notes) console.log(`ok  ${n}`);
-for (const f of failures) console.log(`ÉCHEC  ${f}`);
 console.log(
   `browser-check: ${failures.length ? `${failures.length} échec(s)` : "ok"} en ${Math.round((Date.now() - started) / 1000)} s`,
 );

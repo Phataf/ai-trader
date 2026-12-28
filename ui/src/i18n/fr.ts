@@ -305,6 +305,8 @@ export const fr = {
     recordedAt: "Enregistré",
     stopConfirmedAt: "Confirmé à",
     stopLastSign: "Dernier signe du service",
+    stopDoubt:
+      "Le service de contrôle ne confirme pas cet état : l'arrêt d'urgence réel peut être différent.",
     unknownLevel: "Niveau inconnu",
     integrity: "Intégrité des journaux",
     chain: "Chaîne",
