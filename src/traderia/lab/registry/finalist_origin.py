@@ -9,22 +9,28 @@ a pu les connaître. Chaque finaliste porte donc une note d'origine, présentée
 - **Inconnu** : une valeur inconnue s'écrit ``inconnue``, jamais une supposition. Elle se lit, mais ``opening_refusals``
   refuse alors l'ouverture. ``aucun`` dit qu'aucun modèle n'a servi : c'est une affirmation, pas une ignorance.
   Toute autre façon d'écrire l'un ou l'autre est refusée à la lecture, comme une preuve absente.
-- **Connu mais tardif** : une date qui tombe dans un scellé ne refuse rien ici. Elle se présente au propriétaire.
+- **Connu mais tardif** : ``opening_refusals`` ne regarde pas la date. ``sealed_opening_refusals`` refuse un segment
+  scellé dès qu'une étape vient d'un modèle dont les connaissances en atteignent le premier jour.
+- **Changée depuis sa note** : la note porte l'empreinte du code et celle des réglages. Absente ou différente de la
+  stratégie jugée, elle interdit l'ouverture. Une nouvelle version demande donc une nouvelle note.
 - **Mois seul** : si le fournisseur ne donne que le mois de fin des connaissances, en écrire le **dernier** jour.
 
-Limite : la note est une déclaration relue, elle ne prouve pas ce que l'auteur a vu. Aucun chemin d'ouverture n'existe
-encore ; celui qui viendra devra appeler ``opening_refusals`` pour chaque finaliste."""
+Limite : la note est une déclaration relue, elle ne prouve pas ce que l'auteur a vu ; une étape oubliée dans une note
+neuve ne se voit qu'à la relecture. Aucun chemin d'ouverture n'existe encore ; celui qui viendra devra appeler
+``sealed_opening_refusals`` pour chaque finaliste."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Final, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from traderia.core.contracts.base import Slug, Version
+from traderia.core.contracts.base import Sha256Hex, Slug, Version
+from traderia.core.contracts.orders import StrategyRef
+from traderia.lab.research_period import FIRST_SEALED, SECOND_SEALED_START
 
 from .errors import LabRegistryError
 
@@ -100,6 +106,8 @@ class FinalistOrigin(BaseModel):
 
     strategy_id: Slug
     strategy_version: Version
+    artifact_sha256: Sha256Hex | None = None  # code de la stratégie (``StrategyRef``) ; None interdit l'ouverture
+    config_sha256: Sha256Hex | None = None  # ses réglages, même règle
     steps: Annotated[tuple[OriginStep, ...], Field(min_length=1)]
 
     @model_validator(mode="after")
@@ -128,3 +136,41 @@ def opening_refusals(origin: FinalistOrigin | None, *, strategy_id: str, strateg
         for number, step in enumerate(origin.steps, start=1)
         for field in step.unknown_fields
     )
+
+
+def sealed_opening_refusals(
+    origin: FinalistOrigin | None, *, strategy: StrategyRef, start: datetime, end: datetime
+) -> tuple[str, ...]:
+    """Raisons d'interdire l'ouverture des jours scellés ``[start, end)`` à cette stratégie ; vide si elle est permise.
+
+    Le segment se déduit des dates : une période qui commence avant le second suit la règle du premier, même si elle
+    déborde sur le second. Toute étape compte, écriture comprise, contre le premier jour de ce segment."""
+    name = f"finaliste {strategy.strategy_id} {strategy.strategy_version}"
+    refusals = list(
+        opening_refusals(origin, strategy_id=strategy.strategy_id, strategy_version=strategy.strategy_version)
+    )
+    first_start, first_end = FIRST_SEALED
+    if end <= start or start < first_start or first_end <= start < SECOND_SEALED_START:
+        refusals.append(f"{name} : période hors des segments scellés, vide ou à l'envers")
+    if origin is None or (origin.strategy_id, origin.strategy_version) != (
+        strategy.strategy_id,
+        strategy.strategy_version,
+    ):
+        return tuple(refusals)
+    for what, noted, judged in (
+        ("code", origin.artifact_sha256, strategy.artifact_sha256),
+        ("réglages", origin.config_sha256, strategy.config_sha256),
+    ):
+        if noted is None:
+            refusals.append(f"{name} : empreinte absente de la note ({what})")
+        elif noted != judged:
+            refusals.append(f"{name} : stratégie changée depuis sa note ({what})")
+    first_day, second_day = first_start.date(), SECOND_SEALED_START.date()
+    limit = first_day if start < SECOND_SEALED_START else second_day
+    refusals += [
+        f"{name} : étape {number}, modèle qui connaît le marché jusqu'au {step.knowledge_cutoff:%Y-%m-%d} ; "
+        + ("second segment seulement" if step.knowledge_cutoff < second_day else "aucun des deux segments")
+        for number, step in enumerate(origin.steps, start=1)
+        if isinstance(step.knowledge_cutoff, date) and step.knowledge_cutoff >= limit
+    ]
+    return tuple(refusals)

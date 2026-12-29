@@ -20,3 +20,8 @@ accounts:
       symbol: "EURUSD#"
       observed_on: "2026-12-22"
       evidence: "constat visuel du propriétaire ; confirmation à la première lecture du compte"
+  xm-demo-r:
+    "fx:EUR/USD":
+      symbol: "EURUSD#"
+      observed_on: "2026-12-28"
+      evidence: "constat visuel du propriétaire ; confirmation à la première lecture du compte"

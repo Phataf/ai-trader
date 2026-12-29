@@ -315,19 +315,19 @@ class DeadTelegram:
         return DeliveryOutcome(DeliveryStatus.FAILED, 0, FailureReason.TRANSPORT)
 
 
-class Shifted:
-    """L'horloge vraie, avancée à la main : le délai de la liaison reste réel."""
+class ByHand:
+    """Une horloge qui n'avance qu'à la main, seule lue par l'envoi. Le délai de chaque échange, lui, reste réel."""
 
     def __init__(self) -> None:
-        self.added = 0.0
+        self.now = 0.0
 
     def __call__(self) -> float:
-        return time.monotonic() + self.added
+        return self.now
 
 
 def test_the_mail_takes_over_and_one_mail_gathers_what_waits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tls, trusted = Authority(tmp_path).contexts()
-    journal, telegram, ticks = AlertJournal(tmp_path / "alertes.jsonl"), DeadTelegram(), Shifted()
+    journal, telegram, ticks = AlertJournal(tmp_path / "alertes.jsonl"), DeadTelegram(), ByHand()
     with FakeSmtp(tls) as server:
         redirect(monkeypatch, server)
         dispatcher = Dispatcher(
@@ -341,9 +341,9 @@ def test_the_mail_takes_over_and_one_mail_gathers_what_waits(tmp_path: Path, mon
             journal.open(Notice(kind=f"essai:{number}", text=f"Incident {number:02d}.", urgent=False))
         mailed: list[float] = []
         for _ in range(400):  # un tour par seconde
-            ticks.added += 1
+            ticks.now += 1
             dispatcher.run_once()
-            mailed += [ticks.added] * (len(server.messages) - len(mailed))
+            mailed += [ticks.now] * (len(server.messages) - len(mailed))
     assert mailed[0] <= 121
     assert all(later - sooner >= 120 for sooner, later in pairwise(mailed))
     received = b"".join(server.messages).decode()

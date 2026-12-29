@@ -133,7 +133,15 @@ class Mt5OutcomeUnknownError(BrokerOutcomeUnknownError):
 
 
 class ExitReadsError(RuntimeError):
-    """Bloc des lectures d'une sortie ouvert dans un autre : une erreur de code, jamais une condition du marché."""
+    """Bloc de lectures, d'une sortie ou d'une entrée, ouvert dans un autre : une erreur de code, jamais un état du
+    marché."""
+
+
+@dataclass(slots=True)
+class _EntryReads:
+    """Un bloc ``entry_reads`` ouvert."""
+
+    stopped_by: int | None = None  # code du premier échec passager
 
 
 def dec(value: float) -> Decimal:
@@ -399,6 +407,7 @@ class Mt5Broker:
         self._epoch = 0
         self._build = 0
         self._thread: int | None = None
+        self._entry_reads: _EntryReads | None = None  # None : hors du bloc des lectures d'une entrée
         self._exit_reads: bool | None = None  # None : hors bloc ; sinon, les lectures du bloc prennent-elles la réserve
 
     # ------------------------------------------------------------------------------------------------ état
@@ -584,8 +593,8 @@ class Mt5Broker:
         requête au courtier) et déclare une sortie (``declares_exit``). Sinon le bloc ne change rien. Aucune
         imbrication ; la demande de trading reste jugée par ``is_exit_request``, jamais par le bloc."""
         self._check_thread()
-        if self._exit_reads is not None:
-            raise ExitReadsError("bloc des lectures d'une sortie déjà ouvert")
+        if self._exit_reads is not None or self._entry_reads is not None:
+            raise ExitReadsError("bloc de lectures déjà ouvert")
         try:
             keyring.verify(command)
             signed = True
@@ -596,6 +605,36 @@ class Mt5Broker:
             yield
         finally:
             self._exit_reads = None
+
+    @contextmanager
+    def entry_reads(self) -> Iterator[None]:
+        """Les lectures faites dans ce bloc ne servent qu'à une entrée : historique du compte, symbole, prix, marge. Un
+        échec passager de l'une d'elles ne fait pas perdre la session, car une fermeture n'a pas à attendre une
+        reconnexion pour elles (ADR 0058, § 5). Il **arrête le bloc** : les suivantes échouent sans appeler le terminal,
+        qui ne fait donc attendre qu'une fois. Positions, compte et terminal ne sont pas concernés : ils le jugent.
+
+        Le bloc ne raccourcit pas une lecture longue. Aucune imbrication, ni avec celui d'une sortie."""
+        self._check_thread()
+        if self._exit_reads is not None or self._entry_reads is not None:
+            raise ExitReadsError("bloc de lectures déjà ouvert")
+        self._entry_reads = _EntryReads()
+        try:
+            yield
+        finally:
+            self._entry_reads = None
+
+    def _open_entry_block(self, operation: str) -> _EntryReads | None:
+        """Le bloc ouvert, ou ``None``. Déjà arrêté : l'erreur qui l'a arrêté, au nom de cette lecture."""
+        block = self._entry_reads
+        if block is not None and block.stopped_by is not None:
+            raise Mt5Error(operation, block.stopped_by)
+        return block
+
+    def _failure_for_entry(self, operation: str, block: _EntryReads | None, *, loses_session: bool) -> Mt5Error:
+        error = self._failure(operation, loses_session=loses_session and block is None)
+        if block is not None and error.kind is ErrorKind.TRANSIENT:
+            block.stopped_by = error.code
+        return error
 
     def _take_read(self, category: RequestCategory, symbol: str | None = None) -> None:
         """Quota d'une lecture : réserve des sorties dans le bloc d'une sortie signée, part ordinaire sinon."""
@@ -609,13 +648,16 @@ class Mt5Broker:
         symbol: str | None = None,
         *,
         loses_session: bool = True,
+        entry_reading: bool = False,
     ) -> Any:
+        """``entry_reading`` : cette lecture suit la règle d'``entry_reads`` quand ce bloc est ouvert."""
         self._check_thread()
         self._require_verified()
+        block = self._open_entry_block(operation) if entry_reading else None
         self._take_read(category, symbol)
         result = fn()
         if result is None:
-            raise self._failure(operation, loses_session=loses_session)
+            raise self._failure_for_entry(operation, block, loses_session=loses_session)
         return result
 
     # ------------------------------------------------------------------------------------------- compte
@@ -641,10 +683,11 @@ class Mt5Broker:
     def symbol_info(self, symbol: str) -> BrokerSymbolInfo:
         self._check_thread()
         self._require_verified()
+        block = self._open_entry_block("symbol_info")
         self._take_read(RequestCategory.INFO)
         raw = self._mt5.symbol_info(symbol)
         if raw is None:
-            error = self._failure("symbol_info")
+            error = self._failure_for_entry("symbol_info", block, loses_session=True)
             if error.kind is ErrorKind.TRANSIENT:
                 raise error
             raise BrokerSymbolError(f"symbole inconnu du terminal (code {error.code})")
@@ -660,7 +703,11 @@ class Mt5Broker:
 
     def last_tick(self, symbol: str) -> BrokerTick:
         raw = self._call(
-            RequestCategory.PRICE_POLL, "symbol_info_tick", lambda: self._mt5.symbol_info_tick(symbol), symbol
+            RequestCategory.PRICE_POLL,
+            "symbol_info_tick",
+            lambda: self._mt5.symbol_info_tick(symbol),
+            symbol,
+            entry_reading=True,
         )
         tick = tick_from_mt5(raw)
         if tick.time_msc <= 0 or tick.bid <= 0 or tick.ask <= 0:
@@ -711,10 +758,14 @@ class Mt5Broker:
         )
 
     def calc_margin(self, order_type: BrokerOrderType, symbol: str, volume: Decimal, price: Decimal) -> Decimal:
+        """Un échec passager de ce calcul ne fait pas perdre la session : il ne sert qu'aux entrées, une fermeture ne
+        l'attend pas (ADR 0058, § 5). La lecture suivante, positions ou compte, juge le terminal."""
         raw = self._call(
             RequestCategory.INFO,
             "order_calc_margin",
             lambda: self._mt5.order_calc_margin(int(order_type), symbol, float(volume), float(price)),
+            loses_session=False,
+            entry_reading=True,
         )
         return dec(raw)
 
@@ -777,7 +828,12 @@ class Mt5Broker:
         comment: str | None = None,
         position_ticket: int | None = None,
     ) -> tuple[BrokerDeal, ...]:
-        raw = self._call(RequestCategory.HISTORY, "history_deals_get", lambda: self._mt5.history_deals_get(start, end))
+        raw = self._call(
+            RequestCategory.HISTORY,
+            "history_deals_get",
+            lambda: self._mt5.history_deals_get(start, end),
+            entry_reading=True,
+        )
         items = (deal_from_mt5(r) for r in _rows(raw))
         return tuple(
             d

@@ -16,7 +16,8 @@ le programme n'y touche pas.
   redémarrage n'y change rien.
 - **Arrêt illisible** : ``False``. Une fermeture peut manquer, et le gardien doit pouvoir prendre le relais.
 
-Les ordres en attente se citent de la même façon (``CANCEL_PENDING``) ; leur suite est dans l'étape des annulations.
+Les ordres en attente s'annulent sous le même arrêt (``EmergencyCancels``), sans attendre la preuve du premier point :
+une annulation n'ouvre aucune position. Lesquels, et leur suite : ``resting_orders``.
 """
 
 from __future__ import annotations
@@ -73,10 +74,7 @@ class EmergencyExits:
 
     def citable(self) -> UUID | None:
         """L'arrêt à citer à cet instant ; ``None`` : aucune fermeture ``KILL_SWITCH`` ne se signe."""
-        state, copy = self._stops.state(self._ref), self._copy
-        if copy is None or state is None or not _closing(state) or state.since != copy.issued_at:
-            return None  # ``since`` : l'instant de l'arrêt en vigueur, donc le même arrêt
-        return copy.command_id
+        return _cited(self._stops.state(self._ref), self._copy)
 
     def decide(self, read: Iterable[PositionNumbers], *, hedging: bool) -> bool:
         """``read`` : la lecture complète de ce passage. ``False`` : quelque chose n'a pas pu être décidé."""
@@ -108,8 +106,47 @@ class EmergencyExits:
             _log.critical(event, account_ref=self._ref)
 
 
+class EmergencyCancels:
+    """Les ordres d'ouverture en attente, sous le même arrêt : tous s'annulent, même ceux d'un autre programme. Restent
+    exigés un compte en couverture (ADR 0052) et la copie de l'arrêt en base. ``hedging`` : ``ExitParts.hedging``."""
+
+    def __init__(
+        self,
+        *,
+        account_ref: str,
+        stops: StopReader,
+        copied: Callable[[str], KillSwitchCommand | None],
+        hedging: Callable[[], bool],
+    ) -> None:
+        self._ref = account_ref
+        self._stops = stops
+        self._copied = copied
+        self._hedging = hedging
+        self._copy: KillSwitchCommand | None = None
+        self._acting = False
+
+    def acting(self) -> bool:
+        """Une fois par passage. Arrêt illisible : la réponse d'avant, car ``citable`` refuse alors toute signature, et
+        ``EmergencyExits`` le dit."""
+        state = self._stops.state(self._ref)
+        if state is not None:
+            self._acting = _closing(state) and self._hedging()
+            self._copy = (self._copied(self._ref) or self._copy) if self._acting else None
+        return self._acting
+
+    def citable(self) -> UUID | None:
+        """L'arrêt à citer à cet instant ; ``None`` : aucune annulation ``KILL_SWITCH`` ne se signe."""
+        return _cited(self._stops.state(self._ref), self._copy)
+
+
 def _closing(state: KillSwitchState) -> bool:
     return state.level is KillSwitchLevel.CLOSE_ALL_AND_LOCK
 
 
-__all__ = ["EmergencyExits", "StopReader"]
+def _cited(state: KillSwitchState | None, copy: KillSwitchCommand | None) -> UUID | None:
+    if copy is None or state is None or not _closing(state) or state.since != copy.issued_at:
+        return None  # ``since`` : l'instant de l'arrêt en vigueur, donc le même arrêt
+    return copy.command_id
+
+
+__all__ = ["EmergencyCancels", "EmergencyExits", "StopReader"]

@@ -262,7 +262,7 @@ class XmAccountSteps:
         return Left(
             positions=tuple(frozenset({one.ticket, one.identifier}) for one in reading.numbers),
             proven_flat=self._parts.exits.proven_flat,
-            resting_orders=tuple(order.ticket for order in reading.orders),
+            resting_orders=self._parts.exits.orders_left(),
             unsettled_entries=tuple(one.command_id for one in entries if one.status in TRANSITIONS),
         )
 

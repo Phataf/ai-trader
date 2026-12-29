@@ -307,6 +307,7 @@ MANUAL_LAUNCHERS = frozenset(
         "ops/windows/d12-launch.ps1",  # D12 : lecture unique, lancée à la main par le propriétaire
         "ops/windows/account-observation-launch.ps1",  # B, C : première lecture unique, lancée à la main
         "ops/windows/histo-launch.ps1",  # HISTO-XM : lecture unique, lancée à la main par le propriétaire
+        "ops/windows/r-observation-launch.ps1",  # R : caractéristiques d'exécution, lancée à la main
     }
 )
 SCHEDULERS = (
