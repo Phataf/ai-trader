@@ -358,6 +358,9 @@ def test_the_server_day_never_comes_from_a_strategy_or_a_variant() -> None:
         "lab/backtest/runner.py",
         "lab/backtest/walkforward.py",
         "lab/backtest/daily_export.py",  # export d'un jeu D1 SIMULATED, journée de la liste fermée de server_days
+        # Comptes du contrôle à blanc : journées à la date de l'horloge du serveur, début à 0 h supposé, non mesuré.
+        # Des nombres que la commande affiche ; ni stratégie ni variante ne les lit.
+        "lab/backtest/day_counts.py",
         "lab/data/server_days.py",
         "lab/data/quality.py",
         "lab/data/recheck.py",

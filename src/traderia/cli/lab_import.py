@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import csv
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
@@ -18,10 +18,13 @@ import typer
 import yaml
 from pydantic import ValidationError
 
+from traderia.cli.lab_day_counts import report_lines
 from traderia.core.contracts.lab import DatasetDescriptor, DatasetLicence
 from traderia.core.ports import CheckedClock, SystemClock
+from traderia.lab.backtest.day_counts import read_day_counts
 from traderia.lab.data import CsvFormatError, DatasetCatalog, LabDataError, TimeBasis
 from traderia.lab.data.external import import_histo_xm
+from traderia.storage.market import TIMEFRAMES
 
 _FIELDS: Final = frozenset({*DatasetLicence.model_fields, *DatasetDescriptor.model_fields})
 
@@ -78,6 +81,16 @@ def _cut(text: str | None) -> datetime | None:
         raise LabDataError("--before : date et heure au format ISO 8601, avec fuseau") from error
 
 
+def _day_lines(catalog: DatasetCatalog, descriptor: DatasetDescriptor, unit: timedelta) -> tuple[str, ...]:
+    """Comptes de jours des barres gardées. Ils informent seulement : leur échec ne défait pas un import fait."""
+    companion = catalog.version_dir(descriptor.dataset_id, descriptor.version) / descriptor.companion_files[0].path
+    try:
+        counts = read_day_counts(companion, unit)
+    except (LabDataError, OSError, ValueError) as error:
+        return (f"Comptes de jours indisponibles : {_reason(error)}",)
+    return report_lines(counts)
+
+
 def import_histo_xm_command(
     directory: Annotated[Path, typer.Argument(help="Dossier de la lecture HISTO-XM (manifest.json et CSV).")],
     *,
@@ -110,8 +123,9 @@ def import_histo_xm_command(
             raise LabDataError(f"version déjà enregistrée : {dataset_id} {version}")
         licence = _licence(licence_path)
         with tempfile.TemporaryDirectory(prefix="traderia-essai-import-") as scratch:
+            target = DatasetCatalog(Path(scratch)) if dry_run else catalog
             descriptor, report = import_histo_xm(
-                DatasetCatalog(Path(scratch)) if dry_run else catalog,
+                target,
                 directory,
                 dataset_id=dataset_id,
                 version=version,
@@ -122,6 +136,7 @@ def import_histo_xm_command(
                 clock=CheckedClock(SystemClock()),
                 before=_cut(before),
             )
+            days = _day_lines(target, descriptor, TIMEFRAMES[timeframe])
     except (LabDataError, ValueError, csv.Error, yaml.YAMLError, OSError) as error:
         typer.echo(f"Refus : {_reason(error)}", err=True)
         if dry_run:
@@ -135,6 +150,7 @@ def import_histo_xm_command(
     typer.echo(f"Période (UTC) : {descriptor.period_start:%Y-%m-%d %H:%M} -> {descriptor.period_end:%Y-%m-%d %H:%M}")
     typer.echo(f"Contrôle qualité : {report.verdict}, {len(report.findings)} constat(s)")
     typer.echo(f"Notes : {descriptor.notes}")
+    typer.echo("\n".join(days))
     if dry_run:
         typer.echo("Essai : rien n'a été importé.")
     else:

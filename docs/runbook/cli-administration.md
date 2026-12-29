@@ -122,6 +122,15 @@ uv run traderia lab import-histo-xm <dossier de la lecture> --catalog <catalogue
   dossier entier passe toujours les empreintes, la règle H1 et les contrôles C1 à C7. La date s'écrit à chaque
   commande, `--dry-run` compris : sans elle, tout entre. Le reste s'importe plus tard depuis le même dossier,
   inchangé, sous une nouvelle version.
+- **Comptes de jours**, affichés avec ou sans `--dry-run`, pour les barres gardées d'avant le 2025-01-01 : les jours
+  que compterait la porte 2 (lundi au vendredi, en UTC, 520 exigés) ; puis, à l'heure du serveur, les journées avec au
+  moins une barre, les jours de semaine sans aucune barre depuis la première journée du jeu, le nombre de barres d'une
+  journée pleine (le plus fréquent) et le nombre de journées à qui il manque plus d'une heure, plus de 4 heures et plus
+  de 7 h 30. Des nombres seulement, aucune date ni aucun prix ; ils ne refusent rien. L'UTC vient de la convention
+  horaire déclarée ; les journées du serveur sont les dates de son horloge telles qu'écrites dans l'export, début à 0 h
+  supposé, non mesuré, et l'affichage le dit. Journées avec au moins une barre et jours sans aucune font ensemble le
+  nombre de jours de semaine, de la première journée du jeu au 2024-12-31. Avec `--before` avant 2025, les jours retirés
+  comptent parmi les jours sans aucune barre.
 - **Contrôles d'import C1 à C7** (adaptateur 1.3.0) : sur un jeu lu sur le compte de démo, avant toute écriture, l'appel
   doit tomber en séance, la dernière barre être fermée et récente, les semaines ouvrir à l'heure attendue de la base déclarée (10 %
   d'écarts au plus) et l'heure de cotation ne pas venir après l'appel. Un refus nomme le contrôle (`contrôle d'import C<n>`), rien
