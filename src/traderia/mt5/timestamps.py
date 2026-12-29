@@ -235,6 +235,18 @@ class TimestampNormalizer:
         """Une entrée par période confirmée, dans l'ordre des mesures ; deux périodes peuvent avoir le même écart."""
         return tuple(OffsetChange(from_raw_seconds=p.first + p.offset, offset_seconds=p.offset) for p in self._periods)
 
+    def possible_offsets(self) -> frozenset[int]:
+        """Les écarts que l'heure du serveur peut avoir en ce moment, en secondes : celui de la dernière période
+        confirmée et ceux, discordants, mesurés depuis. Vide : aucun n'est connu, ou la convention est contredite. Un
+        marché fermé ne mesure plus rien et n'efface rien : la marge pour un changement d'heure est à l'appelant."""
+        if self._contradiction is not None:
+            return frozenset()
+        if self._convention is TimestampConvention.UTC:
+            return frozenset({0})
+        if not self._periods:
+            return frozenset()
+        return frozenset({self._periods[-1].offset} | self._rivals)
+
     # ----------------------------------------------------------------------------------------- conversion
 
     def require_source(self, source: OriginSource) -> None:
