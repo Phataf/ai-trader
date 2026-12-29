@@ -1,9 +1,11 @@
-"""Seul un assemblage construit les pièces de la boucle simulée (ADR 0044) ; celui du service XM en construit deux.
+"""Seul un assemblage construit les pièces de la boucle simulée (ADR 0044) ; le service XM en construit trois.
 
 ``MandateExits`` et ``SignedExitSender`` ne vérifient pas eux-mêmes le type de la base : l'un applique un mandat même
 expiré, l'autre retient une fermeture que l'avis fait attendre. Les deux choix valent aussi sur XM : le premier par
-l'ADR 0058, question 3, le second accepté à part. ``runtime/xm_assembly.py`` construit donc ces deux pièces, et aucune
-autre. La garde est ici : liste fermée des modules de ``src`` qui les nomment, et de ceux qui les construisent.
+l'ADR 0058, question 3, le second accepté à part. ``runtime/xm_assembly.py`` construit donc ces deux pièces.
+``SignedEntrySender`` ne vérifie pas non plus la base : ``runtime/xm_intents.py`` le construit pour XM. Aucune autre
+pièce ne s'y ajoute. La garde est ici : liste fermée des modules de ``src`` qui les nomment, et de ceux qui les
+construisent.
 ``open_simulation``, ou ``open_development`` pour le service XM, a déjà refusé toute autre base avant que l'assemblage
 ne commence (``test_runtime_simulation_scope.py``, ``test_xm_development_scope.py``).
 
@@ -38,7 +40,11 @@ PIECES = {  # la classe ou la fonction, et le module qui la définit
 }
 BUILDERS = {**dict.fromkeys(PIECES, ASSEMBLY), "SimulationScope": SCOPE_READER}
 XM_ASSEMBLY = "runtime/xm_assembly.py"
-BUILT_FOR_XM = {"MandateExits", "SignedExitSender"}
+BUILT_FOR_XM = {
+    "MandateExits": XM_ASSEMBLY,
+    "SignedExitSender": XM_ASSEMBLY,
+    "SignedEntrySender": "runtime/xm_intents.py",
+}
 RECEIVERS = {  # reçoivent la pièce déjà construite : un type d'argument ou de champ, jamais un appel
     "MandateExits": {"control_service/session_closing.py", "runtime/xm_exits.py"},
     "SignedExitSender": {"runtime/simulated_steps.py"},
@@ -92,7 +98,7 @@ def modules_naming(piece: str) -> dict[str, ast.AST]:
 @pytest.mark.parametrize("piece", sorted(PIECES))
 def test_only_an_assembly_builds_this_piece(piece: str) -> None:
     naming = modules_naming(piece)
-    builders = {BUILDERS[piece]} | ({XM_ASSEMBLY} if piece in BUILT_FOR_XM else set())
+    builders = {BUILDERS[piece]} | ({BUILT_FOR_XM[piece]} if piece in BUILT_FOR_XM else set())
     assert piece in defined(naming[PIECES[piece]])
     assert set(naming) - {PIECES[piece]} == builders | RECEIVERS[piece]
     assert {name for name, tree in naming.items() if piece in called(tree)} == builders

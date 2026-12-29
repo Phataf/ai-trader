@@ -38,9 +38,9 @@ def written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 # --- fichier livré ---------------------------------------------------------------------------------------------------
 
 
-def test_the_shipped_file_declares_a_b_and_c_and_no_other_account() -> None:
+def test_the_shipped_file_declares_a_b_c_and_r_and_no_other_account() -> None:
     declared = load_declared_symbols()
-    assert set(declared.accounts) == {"xm-demo-a", "xm-demo-b", "xm-demo-c"}
+    assert set(declared.accounts) == {"xm-demo-a", "xm-demo-b", "xm-demo-c", "xm-demo-r"}
     for account_ref, instruments in declared.accounts.items():
         assert set(instruments) == {EUR_USD}
         assert declared.name(account_ref, EUR_USD) == "EURUSD#"
@@ -49,7 +49,7 @@ def test_the_shipped_file_declares_a_b_and_c_and_no_other_account() -> None:
 
 def test_an_undeclared_account_or_instrument_has_no_name() -> None:
     declared = load_declared_symbols()
-    assert declared.name("xm-demo-r", EUR_USD) is None
+    assert declared.name("xm-demo-lab", EUR_USD) is None
     assert declared.name("xm-demo-a", "fx:GBP/USD") is None
 
 

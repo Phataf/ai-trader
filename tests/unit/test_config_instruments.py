@@ -35,7 +35,8 @@ def one(**over: Any) -> dict[str, Any]:
 
 def test_the_demo_declaration_reads_from_the_symbol_to_the_instrument() -> None:
     declared = load_declared_symbols()
-    assert declared.by_symbol == {ref: {"EURUSD#": EUR_USD} for ref in ("xm-demo-a", "xm-demo-b", "xm-demo-c")}
+    accounts = ("xm-demo-a", "xm-demo-b", "xm-demo-c", "xm-demo-r")
+    assert declared.by_symbol == {ref: {"EURUSD#": EUR_USD} for ref in accounts}
 
 
 def test_one_symbol_for_two_instruments_of_an_account_is_refused(

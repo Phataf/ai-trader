@@ -14,13 +14,12 @@ disque (seule l'analyse des arguments le précède) et rendu en dernier, après 
   été détruit, la prise suivante le recrée, sans marque). Tenu ailleurs : poignée fermée, ``READ_LOCK_HELD``. Tout
   autre cas (échec, nom pris par un autre type d'objet, accès refusé, session 0 ou illisible, hors Windows) :
   ``READ_LOCK_UNAVAILABLE``.
-- Le mutex Windows est récursif : un drapeau du processus refuse une seconde prise dans le même processus
-  (``READ_LOCK_HELD``).
+- Le mutex Windows est récursif : ce processus garde les noms qu'il tient, et refuse une seconde prise du même nom
+  (``READ_LOCK_HELD``). Deux noms différents se tiennent ensemble.
 - H-LOCK-SESSION (``docs/runbook/xm-facts.md``) : les lectures tournent dans une session interactive ; un service
   (session 0) ne partagerait pas le nom ``Local\\`` avec la session du propriétaire, d'où le refus.
 
-Le rattachement de la passerelle d'ordres à un terminal est une autre question, traitée avec la composition du service
-de contrôle ; ce verrou ne la règle pas.
+Le service XM tient ce verrou toute sa vie, avec un second qui réserve son terminal (``terminal_hold``).
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ import functools
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Protocol
 
 import structlog
@@ -38,6 +37,7 @@ import structlog
 READ_LOCK_NAME: Final = "Local\\TraderIA-MT5-Read"
 READ_LOCK_HELD: Final = "READ_LOCK_HELD"
 READ_LOCK_UNAVAILABLE: Final = "READ_LOCK_UNAVAILABLE"
+READINGS: Final = "readings"  # ce que dit le journal : lequel des verrous, jamais son nom
 
 WAIT_OBJECT_0: Final = 0x00000000
 WAIT_ABANDONED: Final = 0x00000080
@@ -71,15 +71,17 @@ class Kernel(Protocol):
 
 @dataclass(frozen=True)
 class HeldReadLock:
-    """Un verrou pris ; ``release`` le rend."""
+    """Un verrou pris ; ``release`` le rend. ``lock`` : lequel, pour le journal."""
 
     kernel: Kernel
     handle: int
+    name: str
+    lock: str
 
 
 @dataclass
 class _ProcessState:
-    holding: bool = False
+    holding: set[str] = field(default_factory=set)
 
 
 _STATE: Final = _ProcessState()
@@ -141,9 +143,9 @@ def _kernel() -> Kernel | None:
     return system_kernel()
 
 
-def acquire(name: str, kernel: Kernel | None) -> HeldReadLock:
+def acquire(name: str, kernel: Kernel | None, *, lock: str = READINGS) -> HeldReadLock:
     """Prend le verrou ``name`` sans attendre, ou lève ``ReadLockRefusedError``."""
-    if _STATE.holding:
+    if name in _STATE.holding:
         raise ReadLockRefusedError(READ_LOCK_HELD)
     if kernel is None:
         raise ReadLockRefusedError(READ_LOCK_UNAVAILABLE)
@@ -157,21 +159,21 @@ def acquire(name: str, kernel: Kernel | None) -> HeldReadLock:
     if outcome not in {WAIT_OBJECT_0, WAIT_ABANDONED}:
         kernel.close(handle)
         raise ReadLockRefusedError(READ_LOCK_HELD if outcome == WAIT_TIMEOUT else READ_LOCK_UNAVAILABLE)
-    _STATE.holding = True
+    _STATE.holding.add(name)
     if outcome == WAIT_ABANDONED:
-        _log.warning("read_lock_abandoned")
-    return HeldReadLock(kernel, handle)
+        _log.warning("read_lock_abandoned", lock=lock)
+    return HeldReadLock(kernel, handle, name, lock)
 
 
 def release(taken: HeldReadLock) -> None:
     """Rend le verrou : ``ReleaseMutex`` puis ``CloseHandle``. Un échec est journalisé, jamais levé : il masquerait
-    l'exception de la lecture ; la poignée est fermée et le drapeau du processus levé dans tous les cas."""
+    l'exception de la lecture ; la poignée est fermée et le nom oublié dans tous les cas."""
     try:
         if not taken.kernel.release(taken.handle):
-            _log.warning("read_lock_release_failed")
+            _log.warning("read_lock_release_failed", lock=taken.lock)
     finally:
         taken.kernel.close(taken.handle)
-        _STATE.holding = False
+        _STATE.holding.discard(taken.name)
 
 
 @contextmanager

@@ -34,10 +34,10 @@ Les journaux ne portent que le compte, des identifiants, des codes et des types 
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -59,6 +59,15 @@ _log = get_logger(__name__)
 
 _QUEUE_ERRORS: Final[tuple[type[Exception], ...]] = (QueueError, SQLAlchemyError)
 _ISSUE_ERRORS: Final[tuple[type[Exception], ...]] = (SignatureError, ValidationError, SQLAlchemyError)
+
+
+def read_intent(dedup_key: str, body: Mapping[str, Any]) -> TradeIntent | None:
+    """L'intention d'un message ; ``None`` : illisible, ou rangée sous la clé d'une autre."""
+    try:
+        wanted = TradeIntent.model_validate(body)
+    except ValidationError:
+        return None
+    return wanted if str(wanted.intent_id) == dedup_key else None
 
 
 class IntentQueue(Protocol):
@@ -193,13 +202,9 @@ class SignedEntrySender:
         _log.critical(event, account_ref=self._ref, intent_id=str(intent_id), error_type=type(error).__name__)
 
     def _read(self, message: Message) -> TradeIntent | None:
-        try:
-            wanted = TradeIntent.model_validate(message.body)
-        except ValidationError:
-            wanted = None
-        if wanted is None or str(wanted.intent_id) != message.dedup_key:
+        wanted = read_intent(message.dedup_key, message.body)
+        if wanted is None:
             _log.error("runtime.intent_unreadable", account_ref=self._ref, message_id=message.message_id)
-            return None
         return wanted
 
     def _signed(self, wanted: TradeIntent) -> OrderCommand | OwedProof | None:
@@ -248,4 +253,4 @@ class SignedEntrySender:
         )
 
 
-__all__ = ["EntryIssuing", "IntentQueue", "SignedEntrySender"]
+__all__ = ["EntryIssuing", "IntentQueue", "SignedEntrySender", "read_intent"]

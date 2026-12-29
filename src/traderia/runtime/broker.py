@@ -1,14 +1,14 @@
 """Faits du courtier pour le service de contrôle : implémentation de ``BrokerFactsPort`` (ADR 0044, tâche 4.17a).
 
-Le lecteur lit le port du connecteur (``core.ports.BrokerPort``) et convertit par ``traderia.mt5.translate``. Il ne
-décide rien :
+Le lecteur lit ``FactsSource``, la part du port du connecteur (``core.ports.BrokerPort``) qui ne fait que lire, et
+convertit par ``traderia.mt5.translate``. Il ne décide rien :
 
 - une lecture qui échoue rend ``None`` pour le fait qu'elle porte, jamais une valeur par défaut ; le refus qui en
   découle se décide dans ``control`` ;
 - il ne filtre, ne corrige ni ne complète aucune valeur du terminal ;
 - il n'envoie rien : il n'appelle ni ``send``, ni ``check``, ni ``connect``, ni ``disconnect``.
 
-Il reçoit un ``BrokerPort`` déjà ouvert et ne lit aucun secret. La racine ne peut pas construire elle-même la connexion
+Il reçoit une source déjà ouverte et ne lit aucun secret. La racine ne peut pas construire elle-même la connexion
 réelle (contrats « MetaTrader5 » et « coffre-fort ») : ce branchement attend un amendement de l'ADR 0044, soumis au
 propriétaire.
 
@@ -27,13 +27,16 @@ Limite connue : ``history_deals`` relit tout l'historique du compte à chaque pa
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from traderia.control.risk.assemble import MarginReading
 from traderia.control_service.ports import BrokerFacts, RestingOrder, RestingOrders, SymbolFacts
 from traderia.core.contracts import AccountSnapshot, DealRecord, ServerClockSample, Side, SymbolSpec, Tick, TradingMode
+from traderia.core.contracts.enums import DataOrigin
 from traderia.core.ids import uuid7
 from traderia.core.ports import (
     BrokerAccountInfo,
@@ -41,8 +44,8 @@ from traderia.core.ports import (
     BrokerError,
     BrokerOrder,
     BrokerOrderType,
-    BrokerPort,
     BrokerPosition,
+    BrokerSymbolInfo,
     BrokerTerminalInfo,
     BrokerTick,
     Clock,
@@ -66,6 +69,40 @@ _PROVIDER_ERRORS: tuple[type[Exception], ...] = (BrokerError, ValueError, OSErro
 _OPENING = ((Side.BUY, BrokerOrderType.BUY), (Side.SELL, BrokerOrderType.SELL))
 
 
+class FactsSource(Protocol):
+    """Ce que la passe lit, et rien d'autre. ``BrokerPort`` y répond ; le compte XM aussi (``runtime.xm_facts``)."""
+
+    @property
+    def data_origin(self) -> DataOrigin: ...
+
+    def open_orders(self) -> tuple[BrokerOrder, ...]: ...
+
+    def account_info(self) -> BrokerAccountInfo: ...
+
+    def terminal_info(self) -> BrokerTerminalInfo: ...
+
+    def positions(self) -> tuple[BrokerPosition, ...]: ...
+
+    def history_deals(self, start: int, end: int, /) -> tuple[BrokerDeal, ...]: ...
+
+    def symbol_info(self, symbol: str, /) -> BrokerSymbolInfo: ...
+
+    def last_tick(self, symbol: str, /) -> BrokerTick: ...
+
+    def calc_margin(self, order_type: BrokerOrderType, symbol: str, volume: Decimal, price: Decimal, /) -> Decimal: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SymbolReading:
+    """Ce que le terminal a dit d'un symbole. ``at`` : l'heure d'avant la première lecture des caractéristiques et des
+    marges ; elle vaut pour les deux."""
+
+    at: datetime
+    spec: BrokerSymbolInfo | None
+    tick: BrokerTick | None
+    margins: Mapping[Side, MarginReading] | None
+
+
 class BrokerFactsReader:
     """Une passe de lecture du courtier pour un compte, dans l'ordre de ``BrokerFactsPort.broker_facts`` : ordres en
     attente, compte, transactions, symboles, puis horloge du serveur et autres comptes. Aucun état entre deux passes."""
@@ -74,7 +111,7 @@ class BrokerFactsReader:
         self,
         *,
         account_ref: str,
-        broker: BrokerPort,
+        broker: FactsSource,
         clock: Clock,
         mode: TradingMode,
         normalizer: TimestampNormalizer,
@@ -83,9 +120,13 @@ class BrokerFactsReader:
         server_clock: ServerClockProvider | None,
         other_accounts: OtherAccountsProvider | None,
         always_read: frozenset[str] = frozenset(),
+        entry_reads: Callable[[], AbstractContextManager[None]] = nullcontext,
+        known: Callable[[str], SymbolReading] | None = None,
     ) -> None:
         """``always_read`` : symboles lus à chaque passe. Sans aucun symbole lu, un compte sans position n'a pas d'heure
-        du serveur, donc pas de photographie."""
+        du serveur, donc pas de photographie. ``entry_reads`` entoure les seules lectures faites pour l'entrée :
+        l'historique, puis les symboles, leurs prix et leurs marges. ``known`` : ce qu'on sait déjà d'un symbole, à la
+        place de sa lecture pendant la passe."""
         self._ref = account_ref
         self._broker = broker
         self._clock = clock
@@ -96,6 +137,8 @@ class BrokerFactsReader:
         self._server_clock = server_clock
         self._other_accounts = other_accounts
         self._always_read = always_read
+        self._entry_reads = entry_reads
+        self._known = known
 
     def broker_facts(self, account_ref: str, symbol: str | None, others: frozenset[str]) -> BrokerFacts:
         if account_ref != self._ref:
@@ -107,15 +150,16 @@ class BrokerFactsReader:
         terminal = self._guarded("terminal_info", broker.terminal_info, _READ_ERRORS)
         positions = self._guarded("positions", broker.positions, _READ_ERRORS)
         captured = self._clock.now()
-        raw_deals = self._guarded("history_deals", self._all_deals, _READ_ERRORS)
-        symbols, ticks = self._symbols(symbol, orders, positions, info, captured)
+        with self._entry_reads():
+            raw_deals = self._guarded("history_deals", self._all_deals, _READ_ERRORS)
+            symbols, ticks = self._symbols(symbol, orders, positions, info, captured)
         return BrokerFacts(
             resting=None if orders is None else RestingOrders(orders=tuple(map(_resting, orders)), started_at=started),
             account=self._account(info, terminal, positions, ticks, captured),
             deals=self._deals(raw_deals, info, captured),
             symbols=symbols,
             server_clock=self._server_clock_sample(),
-            other_accounts=self._others(others),
+            other_accounts=self.read_others(others),
         )
 
     # ----------------------------------------------------------------------------------------------- lectures
@@ -140,16 +184,25 @@ class BrokerFactsReader:
         facts: dict[str, SymbolFacts] = {}
         ticks: list[BrokerTick] = []
         for name in sorted(names):
-            raw = self._guarded("last_tick", _bound(self._broker.last_tick, name), _READ_ERRORS)
-            spec = self._guarded("symbol_info", _bound(self._broker.symbol_info, name), _READ_ERRORS)
-            if raw is not None:
-                ticks.append(raw)
+            seen = self.read_symbol(name, self.read_tick(name), captured) if self._known is None else self._known(name)
+            if seen.tick is not None:
+                ticks.append(seen.tick)
             facts[name] = SymbolFacts(
-                spec=None if spec is None or info is None else self._spec(spec, info, captured),
-                tick=None if raw is None else self._tick(name, raw),
-                margins=None if raw is None else self._margins(name, raw, captured),
+                spec=None if seen.spec is None or info is None else self._spec(seen.spec, info, seen.at),
+                tick=None if seen.tick is None else self._tick(name, seen.tick),
+                margins=seen.margins,
             )
         return facts, ticks
+
+    def read_tick(self, name: str) -> BrokerTick | None:
+        return self._guarded("last_tick", _bound(self._broker.last_tick, name), _READ_ERRORS)
+
+    def read_symbol(self, name: str, tick: BrokerTick | None, at: datetime) -> SymbolReading:
+        """Ses caractéristiques, puis la marge d'un lot à ce prix. ``at`` : prise avant l'appel. Sans prix, pas de
+        marge."""
+        spec = self._guarded("symbol_info", _bound(self._broker.symbol_info, name), _READ_ERRORS)
+        margins = None if tick is None else self._margins(name, tick, at)
+        return SymbolReading(at=at, spec=spec, tick=tick, margins=margins)
 
     def _margins(self, name: str, raw: BrokerTick, at: datetime) -> Mapping[Side, MarginReading] | None:
         """Marge d'un lot au prix d'ouverture de chaque sens : achat à la demande, vente à l'offre. Un sens illisible :
@@ -172,7 +225,7 @@ class BrokerFactsReader:
             return None
         return self._guarded("server_clock", self._server_clock, _PROVIDER_ERRORS)
 
-    def _others(self, others: frozenset[str]) -> tuple[AccountSnapshot, ...] | None:
+    def read_others(self, others: frozenset[str]) -> tuple[AccountSnapshot, ...] | None:
         """Aucun autre compte demandé : réponse vide et exacte, sans lecture. Sinon, le fournisseur ou ``None``."""
         if not others:
             return ()

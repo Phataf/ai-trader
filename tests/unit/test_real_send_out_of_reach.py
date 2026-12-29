@@ -45,6 +45,7 @@ REACH_THE_ADAPTER: Final = frozenset(
         "histo_launch",
         "observation",
         "observation_launch",
+        "r_symbol_launch",
         "service",
     }
 )

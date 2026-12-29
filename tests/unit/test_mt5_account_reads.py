@@ -1,4 +1,4 @@
-"""Lecture du compte par le service XM (ADR 0058, § 5) : dix lectures brutes, et aucune fonction d'envoi à portée.
+"""Lecture du compte par le service XM (ADR 0058, § 5) : onze lectures brutes, et aucune fonction d'envoi à portée.
 
 - Le lecteur ne garde que des fonctions de lecture, toutes prises sur un seul courtier.
 - Toute erreur remonte telle quelle : le lecteur ne traduit, ne complète et ne devine rien.
@@ -24,6 +24,7 @@ from tests.simulation_support import SESSION, session_account
 from traderia.core.contracts import DataOrigin
 from traderia.core.ports import (
     BrokerDisconnectedError,
+    BrokerOrderType,
     BrokerSymbolError,
     FixedClock,
     SecretValue,
@@ -46,8 +47,9 @@ READS: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {
     "history_deals": ((1, 2), {"magic": 7, "comment": "TIA", "position_ticket": 9}),
     "symbol_info": (("EURUSD#",), {}),
     "last_tick": (("EURUSD#",), {}),
+    "calc_margin": ((BrokerOrderType.SELL, "EURUSD#", Decimal(1), Decimal("1.1")), {}),
 }
-"""Les huit lectures du courtier, avec tous leurs paramètres. S'y ajoutent ``session_epoch`` et ``attest``."""
+"""Les neuf lectures du courtier, avec tous leurs paramètres. S'y ajoutent ``session_epoch`` et ``attest``."""
 
 
 class Session:
@@ -101,7 +103,7 @@ def reads(broker: Any, session: Callable[[], int] | None = None) -> AccountReads
 # --- aucune fonction d'envoi à portée ---------------------------------------------------------------------------------
 
 
-def test_the_reader_offers_ten_reads_and_nothing_that_writes() -> None:
+def test_the_reader_offers_eleven_reads_and_nothing_that_writes() -> None:
     public = {name for name, _ in inspect.getmembers(AccountReads) if not name.startswith("_")}
     assert public == {*READS, "session_epoch", "attest", "data_origin", "account_ref", "account_changed", "comes_from"}
 

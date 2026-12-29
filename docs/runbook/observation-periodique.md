@@ -173,8 +173,10 @@ Un démarrage refusé par le verrou rend un rapport « refus », palier `null`, 
 ou `READ_LOCK_UNAVAILABLE` (verrou inutilisable : session 0, nom pris par un autre objet, hors Windows) ; il sort en
 code 1 sans rien lire, et la boucle classe ce passage `PASSAGE_NON_PROUVE` et s'arrête. Un détenteur mort laisse le
 verrou libre ; repris abandonné, il donne une ligne WARNING `read_lock_abandoned`, qui ne constate rien sur le
-détenteur. Le rattachement de la passerelle d'ordres à un terminal est une autre question, traitée avec la composition
-du service de contrôle ; ce verrou ne la règle pas.
+détenteur.
+
+Le service XM tiendra ce verrou toute sa vie, et réservera en plus son terminal. Tant qu'il tourne, aucune lecture ne
+démarre, et une boucle d'observation déjà lancée s'arrête à son passage suivant.
 
 Encodage : le lanceur et la boucle sont enregistrés en UTF-8 avec BOM et CRLF. Un lanceur sans BOM serait lu en ANSI
 par PowerShell 5.1 et écrirait une issue abîmée (« terminÃ© ») : la boucle la refuse (`ISSUE_ILLISIBLE`). C'est aussi
