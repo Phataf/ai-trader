@@ -1,7 +1,8 @@
-"""Lecture brute d'un compte pour le service XM : dix lectures, et rien qui agisse sur le compte (ADR 0058, § 5).
+"""Lecture brute d'un compte pour le service XM : onze lectures, et rien qui agisse sur le compte (ADR 0058, § 5).
 
-- **Lecture seule par construction.** Le lecteur prend huit fonctions de lecture sur un courtier et ne garde pas le
-  courtier. Il n'offre ni connexion, ni vérification d'ordre, ni envoi.
+- **Lecture seule par construction.** Le lecteur prend neuf fonctions de lecture sur un courtier et ne garde pas le
+  courtier. Il n'offre ni connexion, ni vérification d'ordre, ni envoi. ``calc_margin`` est un calcul du terminal : la
+  marge qu'un lot demanderait. Aucun ordre n'est créé ni vérifié.
 - **Rien n'est interprété.** Valeurs brutes du terminal, heures comprises. Toute erreur remonte telle quelle : c'est
   l'appelant qui sait si une information manquante ferme les entrées ou arrête le passage.
 - **La même session et le même compte.** ``session_epoch`` est le numéro que tient celui qui ouvre la connexion ; il
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from types import MethodType
 from typing import Protocol
 
@@ -27,6 +29,7 @@ from traderia.core.ports import (
     BrokerAccountInfo,
     BrokerDeal,
     BrokerOrder,
+    BrokerOrderType,
     BrokerPosition,
     BrokerSymbolInfo,
     BrokerTerminalInfo,
@@ -40,7 +43,7 @@ _log = get_logger(__name__)
 
 
 class AccountSource(Protocol):
-    """Ce que le lecteur prend à un courtier : sa provenance et huit lectures."""
+    """Ce que le lecteur prend à un courtier : sa provenance et neuf lectures."""
 
     @property
     def data_origin(self) -> DataOrigin: ...
@@ -75,6 +78,8 @@ class AccountSource(Protocol):
 
     def last_tick(self, symbol: str) -> BrokerTick: ...
 
+    def calc_margin(self, order_type: BrokerOrderType, symbol: str, volume: Decimal, price: Decimal) -> Decimal: ...
+
 
 class AccountChangedError(AttestationError):
     """Le terminal est connecté à un autre compte que celui déclaré : plus rien ne se lit par ce lecteur."""
@@ -90,6 +95,7 @@ class AccountReads:
     __slots__ = (
         "_account",
         "_account_info",
+        "_calc_margin",
         "_changed",
         "_epoch",
         "_history_deals",
@@ -120,6 +126,7 @@ class AccountReads:
         self._history_deals = source.history_deals
         self._symbol_info = source.symbol_info
         self._last_tick = source.last_tick
+        self._calc_margin = source.calc_margin
 
     @property
     def account_ref(self) -> str:
@@ -139,7 +146,7 @@ class AccountReads:
         return self._changed
 
     def comes_from(self, broker: object) -> bool:
-        """Les huit lectures sont toutes des méthodes de cet objet-là."""
+        """Les neuf lectures sont toutes des méthodes de cet objet-là."""
         reads: tuple[object, ...] = (
             self._terminal_info,
             self._account_info,
@@ -149,6 +156,7 @@ class AccountReads:
             self._history_deals,
             self._symbol_info,
             self._last_tick,
+            self._calc_margin,
         )
         return all(isinstance(read, MethodType) and read.__self__ is broker for read in reads)
 
@@ -225,6 +233,11 @@ class AccountReads:
         """Dernier prix connu, heure du serveur brute : aucune conversion, aucun jugement sur son âge."""
         self._require_account()
         return self._last_tick(symbol)
+
+    def calc_margin(self, order_type: BrokerOrderType, symbol: str, volume: Decimal, price: Decimal) -> Decimal:
+        """Marge que le terminal demanderait, dans la devise du compte : un calcul, jamais un ordre."""
+        self._require_account()
+        return self._calc_margin(order_type, symbol, volume, price)
 
 
 __all__ = ["AccountChangedError", "AccountReads", "AccountSource", "ReadAttestation"]

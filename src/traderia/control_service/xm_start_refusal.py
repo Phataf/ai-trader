@@ -44,8 +44,10 @@ _SAID: Final[Mapping[StartStep, tuple[str, ...]]] = {
         "N'insistez pas : relisez la configuration.",
     ),
     StartStep.READ_LOCK: (
-        "une autre lecture de MetaTrader 5 est en cours sur ce poste.",
-        "Attendez sa fin, puis relancez.",
+        "une autre lecture de MetaTrader 5 est en cours sur ce poste, ou le service y tourne déjà, peut-être figé. "
+        "Cherchez-le avant de fermer une position à la main.",
+        "Une lecture finit seule : attendez, puis relancez. Un service figé garde tout : fermez-le.",
+        _WAIT,
     ),
     StartStep.DECLARATION: (
         "l'heure du serveur ou le numéro du programme est mal déclaré.",

@@ -146,6 +146,7 @@ NAMED_IN = {
     "lab/registry/__init__.py",  # la réexporte
     "lab/registry/status.py",  # la réexporte
     "lab/registry/store.py",  # l'appelle
+    "storage/db/strategy_status.py",  # l'appelle pour le service de contrôle et remplit ``entry_block``
 }
 
 
@@ -174,5 +175,5 @@ def test_the_files_that_check_the_status_journal_form_a_closed_list() -> None:
             ):
                 calls[name] += 1
     assert named_in == NAMED_IN
-    assert calls == {"lab/registry/store.py": 1}
-    assert fills == {"lab/registry/store.py": 1}
+    assert calls == {"lab/registry/store.py": 1, "storage/db/strategy_status.py": 1}
+    assert fills == {"lab/registry/store.py": 1, "storage/db/strategy_status.py": 1}

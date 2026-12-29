@@ -170,6 +170,10 @@ ALLOWED: dict[str, str] = {
         "jour du serveur : témoins d'un historique XM et résultat prospectif, aides prises dans deux fichiers de cette "
         "liste ; barres fictives, dossier temporaire, jamais présentées comme une mesure"
     ),
+    "unit/test_api_sentinel_balance_xm.py": (
+        "solde sentinelle sur une base OPERATIONAL : photographie XM_DEMO, provenance elle-même ; montants inventés, "
+        "objets en mémoire, jamais présentés comme une mesure"
+    ),
 }
 
 

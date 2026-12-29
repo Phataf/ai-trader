@@ -71,9 +71,9 @@ def test_the_name_is_that_of_the_account_of_the_manifest(tmp_path: Path, monkeyp
 
 
 def test_an_undeclared_account_is_refused(tmp_path: Path) -> None:
-    labels = {**XM_DEMO_LABELS, "account_ref": "xm-demo-r", "price_source": "xm-demo-r-bid"}
+    labels = {**XM_DEMO_LABELS, "account_ref": "xm-demo-z", "price_source": "xm-demo-z-bid"}
     directory = write_histo(tmp_path / "histo", server_lines(MONDAY, 8), **labels)
-    _refused(tmp_path, directory, "aucun symbole déclaré pour xm-demo-r")
+    _refused(tmp_path, directory, "aucun symbole déclaré pour xm-demo-z")
 
 
 @pytest.mark.parametrize("symbol", ["EURUSD", "EURUSD#"])

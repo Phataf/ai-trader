@@ -28,6 +28,7 @@ READS: Final = (
     "history_deals",
     "symbol_info",
     "last_tick",
+    "calc_margin",
 )
 
 
