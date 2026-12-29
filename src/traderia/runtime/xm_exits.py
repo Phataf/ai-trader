@@ -61,6 +61,9 @@ _NOT_JUDGED: Final = frozenset({Undecided.NO_MANDATE, Undecided.HOLDING_UNKNOWN}
 _BEFORE_ANY_EXIT: Final = frozenset({"lease", "account", "positions"})
 """Étapes sans lesquelles rien ne se décide ni ne s'essaie, sous leur nom dans ``XmFailures``."""
 
+GATEWAY_READ: Final = "gateway_positions"
+"""La lecture des positions que la passerelle refait pour se rouvrir, sous son nom dans ``XmFailures.noting``."""
+
 _OUTSIDE: Final = frozenset(
     {WaitCause.MARKET_CLOSED, WaitCause.NO_PRICE, WaitCause.QUOTA_BUSY, WaitCause.POSITION_DOUBT}
 )
@@ -104,7 +107,8 @@ class OrderCancelling(Protocol):
         ...
 
     def due(self) -> tuple[DueExit, ...]:
-        """De mémoire : ne lit ni la base ni le courtier, et ne lève pas."""
+        """De mémoire : ne lit ni la base ni le courtier, et ne lève pas. Un ordre disparu y reste tant que son sort
+        n'est pas prouvé : il a pu devenir une position."""
         ...
 
     def act(self, due: DueExit) -> ExitAct: ...
@@ -376,6 +380,12 @@ class XmExits:
     def proven_flat(self) -> bool:
         return self._reading is not None and self._flat.proven
 
+    def orders_left(self) -> tuple[int, ...]:
+        """Ceux de la lecture de ce passage, puis ceux dont l'annulation n'est pas finie, disparus compris."""
+        seen = () if self._reading is None else tuple(order.ticket for order in self._reading.orders)
+        due = (one.order_ticket for one in self._parts.cancels.due() if one.order_ticket is not None)
+        return tuple(dict.fromkeys((*seen, *due)))
+
     def doubts(self) -> tuple[str, ...]:
         """Ce qui ferme les entrées, vu d'ici ; rien ne se lit."""
         due, reading = self.due(), self._reading
@@ -418,7 +428,7 @@ class XmExits:
         réussi : il ne prouve pas le compte vide, et n'efface pas une preuve d'avant."""
         reading = self._reading
         whole = reading is not None and reading.orders_whole
-        empty = reading is not None and not reading.positions and not reading.orders and settled
+        empty = reading is not None and not reading.positions and not self.orders_left() and settled
         self._parts.outage.whole_pass(succeeded=succeeded and whole, empty=empty)
 
     def watch(self, *, decided: bool, gateway_closed: bool = False) -> None:
@@ -447,15 +457,16 @@ class XmExits:
 
     def _none_can_leave(self, due: tuple[DueExit, ...] | None, *, gateway_closed: bool) -> bool:
         """La base répond, mais aucune fermeture n'a pu être décidée ou essayée à ce passage. Un terminal perdu ne
-        compte pas : la base n'y est pour rien. **Une limite** : la passerelle ne dit pas pourquoi elle ne se rouvre
-        pas. Sa relecture ne lit que les positions, par la même lecture que ce passage ; il faudrait donc que le
-        courtier y échoue seul, à chaque passage. À revoir si elle lit un jour autre chose."""
+        compte pas : la base n'y est pour rien. **La passerelle** ne dit pas pourquoi elle ne se rouvre pas. Elle relit
+        les positions après toutes ses écritures, sauf une dernière lecture du journal : si c'est le terminal qui y a
+        manqué, la base avait tout accepté, et ce passage ne compte pas non plus."""
         reading, causes = self._reading, self._parts.alerts.why_waiting.values()
         if reading is None:
             return self._proven and self._parts.failures.base_refused(_BEFORE_ANY_EXIT)
         if due is None:  # sans position ni ordre, il n'y a rien à fermer ni à annuler
             return bool(reading.positions or reading.orders) or not reading.orders_whole
-        return gateway_closed and any(cause is not WaitCause.PREVIOUS_UNSETTLED for cause in causes)
+        blamed = gateway_closed and not self._parts.failures.broker_failed(GATEWAY_READ)
+        return blamed and any(cause is not WaitCause.PREVIOUS_UNSETTLED for cause in causes)
 
     def _causes_of_this_pass(self, due: Collection[DueSince]) -> dict[DueSince, WaitCause]:
         """La cause gardée est celle du dernier essai. Sans essai à ce passage, elle ne dit plus rien de la base : la
@@ -476,4 +487,4 @@ class XmExits:
         return cut and due == () and self._parts.outage.account_empty
 
 
-__all__ = ["ExitDoubt", "ExitParts", "ExitSending", "OrderCancelling", "XmExits"]
+__all__ = ["GATEWAY_READ", "ExitDoubt", "ExitParts", "ExitSending", "OrderCancelling", "XmExits"]

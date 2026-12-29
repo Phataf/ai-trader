@@ -6,8 +6,10 @@ Garanties et limites, à ne pas confondre :
   republier un autre corps sous la même clé est une erreur (``QueueConflictError``).
 - Publication transactionnelle : ``publish(..., connection=...)`` écrit le message dans la transaction de l'écriture
   métier (boîte d'envoi) ; si la transaction est annulée, le message n'existe pas.
-- Réclamation exclusive : ``FOR UPDATE SKIP LOCKED`` ; un message réclamé porte un bail (``lease_until``). Un
-  consommateur arrêté brutalement ne bloque rien : à l'expiration du bail, un autre consommateur le reprend.
+- Réclamation exclusive : ``FOR UPDATE SKIP LOCKED``, aussi pour un seul message nommé par son numéro
+  (``claim_this``). Une ligne tenue par un autre programme ne se fait jamais attendre. Un message réclamé porte un bail
+  (``lease_until``). Un consommateur arrêté brutalement ne bloque rien : à l'expiration du bail, un autre consommateur
+  le reprend.
 - Jeton d'exclusion : chaque réclamation incrémente ``attempts`` ; un acquittement ou un échec n'est accepté que du
   détenteur du bail courant (``LeaseLostError`` sinon). Un consommateur dont le bail a expiré ne peut plus rien
   acquitter.
@@ -31,7 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, Row, text
 
 from traderia.core.ports import Clock
 from traderia.storage.db.roles import QUEUES
@@ -62,6 +64,15 @@ class Message:
     max_attempts: int
     claimed_by: str
     lease_until: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Waiting:
+    """Un message vu dans la file, sans être réclamé : aucun bail, et il a pu partir depuis."""
+
+    message_id: int
+    dedup_key: str
+    body: Mapping[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,14 +154,7 @@ class PgQueue:
         d'essais envoie le message en lettres mortes au lieu de le redistribuer."""
         now = self._clock.now()
         with self._engine.begin() as connection:
-            connection.execute(
-                text(
-                    "UPDATE tia.queue_messages SET status = 'dead', lease_until = NULL, done_at = :now, "
-                    "last_error = 'bail expiré au dernier essai' "
-                    "WHERE queue = :q AND status = 'claimed' AND lease_until < :now AND attempts >= max_attempts"
-                ),
-                {"q": self.queue, "now": now},
-            )
+            self._bury(connection, now)
             rows = connection.execute(
                 text(
                     "UPDATE tia.queue_messages m SET status = 'claimed', claimed_by = :w, lease_until = :until, "
@@ -163,21 +167,66 @@ class PgQueue:
                 ),
                 {"q": self.queue, "w": worker, "now": now, "until": now + self._lease, "n": limit},
             ).all()
-        return sorted(
-            (
-                Message(
-                    message_id=int(row.message_id),
-                    queue=self.queue,
-                    dedup_key=str(row.dedup_key),
-                    body=json.loads(row.body_json),
-                    attempts=int(row.attempts),
-                    max_attempts=int(row.max_attempts),
-                    claimed_by=worker,
-                    lease_until=row.lease_until,
-                )
-                for row in rows
+        return sorted((self._message(row, worker) for row in rows), key=lambda message: message.message_id)
+
+    def first(self) -> Waiting | None:
+        """Le message que ``claim`` réclamerait maintenant, laissé dans la file. ``None`` : aucun."""
+        now = self._clock.now()
+        with self._engine.begin() as connection:
+            self._bury(connection, now)
+            row = connection.execute(
+                text(
+                    "SELECT message_id, dedup_key, body_json FROM tia.queue_messages WHERE queue = :q AND ("
+                    "  (status = 'ready' AND available_at <= :now) OR (status = 'claimed' AND lease_until < :now)) "
+                    "ORDER BY available_at, message_id LIMIT 1"
+                ),
+                {"q": self.queue, "now": now},
+            ).first()
+        if row is None:
+            return None
+        return Waiting(message_id=int(row.message_id), dedup_key=str(row.dedup_key), body=json.loads(row.body_json))
+
+    def claim_this(self, worker: str, message_id: int) -> Message | None:
+        """Réclame ce message et aucun autre, sous les conditions de ``claim``. ``None`` : il n'est plus à prendre, ou
+        un autre programme tient sa ligne ; rien ne l'attend."""
+        now = self._clock.now()
+        with self._engine.begin() as connection:
+            row = connection.execute(
+                text(
+                    "UPDATE tia.queue_messages m SET status = 'claimed', claimed_by = :w, lease_until = :until, "
+                    "attempts = m.attempts + 1 "
+                    "WHERE m.message_id IN ("
+                    "  SELECT message_id FROM tia.queue_messages WHERE queue = :q AND message_id = :id AND ("
+                    "    (status = 'ready' AND available_at <= :now) OR "
+                    "    (status = 'claimed' AND lease_until < :now AND attempts < max_attempts)) "
+                    "  FOR UPDATE SKIP LOCKED) "
+                    "RETURNING message_id, dedup_key, body_json, attempts, max_attempts, lease_until"
+                ),
+                {"q": self.queue, "id": message_id, "w": worker, "now": now, "until": now + self._lease},
+            ).first()
+        return None if row is None else self._message(row, worker)
+
+    def _bury(self, connection: Connection, now: datetime) -> None:
+        """Un bail expiré au dernier essai : le message part en lettres mortes."""
+        connection.execute(
+            text(
+                "UPDATE tia.queue_messages SET status = 'dead', lease_until = NULL, done_at = :now, "
+                "last_error = 'bail expiré au dernier essai' "
+                "WHERE queue = :q AND status = 'claimed' AND lease_until < :now AND attempts >= max_attempts"
             ),
-            key=lambda message: message.message_id,
+            {"q": self.queue, "now": now},
+        )
+
+    def _message(self, row: Row[Any], worker: str) -> Message:
+        return Message(
+            message_id=int(row.message_id),
+            queue=self.queue,
+            dedup_key=str(row.dedup_key),
+            body=json.loads(row.body_json),
+            attempts=int(row.attempts),
+            max_attempts=int(row.max_attempts),
+            claimed_by=worker,
+            lease_until=row.lease_until,
         )
 
     def _fenced(self, message: Message, assignments: str, params: Mapping[str, Any]) -> None:

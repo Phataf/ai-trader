@@ -124,5 +124,5 @@ def test_a_written_line_forbids_the_way_down(pg_db: PgTestDatabase, write: Calla
         before = move_command(database.engine)
         with pytest.raises(DBAPIError, match="descente refusée"):
             migrate.downgrade(database.engine, PREVIOUS)
-        assert migrate.current_revision(database.engine) == REVISION
+        assert migrate.current_revision(database.engine) == migrate.head_revision()  # rien n'est descendu
         assert (move_command(database.engine), present(database.engine)) == (before, set(TABLES))

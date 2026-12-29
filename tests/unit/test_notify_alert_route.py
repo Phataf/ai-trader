@@ -149,17 +149,18 @@ def test_a_refused_email_is_spaced_too(tmp_path: Path) -> None:
     assert post.journal.remote_failing_since == START + timedelta(seconds=1)  # le second échec ne la retarde pas
 
 
-def test_a_failure_begins_when_the_last_working_channel_fails(tmp_path: Path) -> None:
-    post = Post(tmp_path, Channel(FAILED), Channel(SENT, FAILED))
+def test_a_failure_begins_with_telegram_even_when_the_mail_works(tmp_path: Path) -> None:
+    email = Channel(SENT)
+    post = Post(tmp_path, Channel(FAILED), email)
     stop_notice(post)
+    since = START + timedelta(seconds=1)
     for seconds in (1, 30, 60):
         post.wait(seconds)
-    assert post.journal.remote_failing_since is None  # le courriel vient de marcher
+    assert len(email.texts) == 1 and post.journal.remote_failing_since == since
     service(post, ServiceState.STOPPED)
     for _ in range(300):
         post.wait(1)
-    since = post.journal.remote_failing_since
-    assert since is not None and since > START + timedelta(seconds=91)
+    assert len(email.texts) == 2 and post.journal.remote_failing_since == since
     post.start()
     assert post.journal.remote_failing_since == since
 

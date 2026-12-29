@@ -96,6 +96,13 @@ _NOT_WRITTEN: Final = (
 _STOP_MOVE: Final = (
     "L'issue d'un déplacement de stop n'est pas enregistrée. Vérifiez vos positions et leurs stops dans le terminal."
 )
+_ORDER_UNSURE: Final = (
+    "L'état d'un ordre en attente n'est pas certain : aucune nouvelle annulation ne part pour lui tant que cela dure. "
+    "Regardez-le dans le terminal."
+)
+_CANCEL_NOT_SIGNED: Final = (
+    "Une annulation n'a pas pu être signée. L'ordre en attente peut encore s'exécuter. Regardez-le dans le terminal."
+)
 
 KNOWN: Final[Mapping[str, Known]] = {
     # le compte et le service
@@ -292,6 +299,43 @@ KNOWN: Final[Mapping[str, Known]] = {
     "xm_exits.end_not_written": Known(_BOOK_UNWRITTEN),
     "xm_sending.interrupted": Known("L'envoi d'un ordre a été interrompu. Son issue reste à vérifier."),
     "simulated_steps.sending_interrupted": Known("L'envoi d'un ordre simulé a été interrompu."),
+    # les annulations
+    "resting_orders.foreign": Known(
+        "Un arrêt est demandé, mais un ordre en attente n'est pas au programme, qui ne l'annule pas. Regardez-le dans "
+        "le terminal."
+    ),
+    "resting_orders.uncertain": Known(_ORDER_UNSURE),
+    "xm_cancels.uncertain": Known(_ORDER_UNSURE, fact="resting_orders.uncertain"),
+    "xm_cancels.advice_alert": Known(
+        "Une annulation déjà signée n'a pas abouti, ou son issue reste inconnue. L'ordre en attente peut encore "
+        "s'exécuter. Regardez-le dans le terminal."
+    ),
+    "xm_cancels.no_room": Known(
+        "Une annulation attend : aucune place d'envoi n'est libre pour l'instant. L'ordre en attente peut encore "
+        "s'exécuter. Regardez-le dans le terminal."
+    ),
+    "xm_cancels.waits_for_the_stop": Known(
+        "Une annulation voulue par l'arrêt d'urgence ne part pas : le programme ne peut pas confirmer cet arrêt. "
+        "L'ordre en attente peut encore s'exécuter. Regardez-le dans le terminal."
+    ),
+    "xm_cancels.orders_unread": Known(
+        "La liste des ordres en attente ne se relit pas en entier avant une annulation. "
+        "Un ordre peut encore s'exécuter. Regardez vos ordres dans le terminal."
+    ),
+    "xm_cancels.not_signed": Known(_CANCEL_NOT_SIGNED),
+    "xm_cancels.signing_failed": Known(_CANCEL_NOT_SIGNED),
+    "xm_cancels.history_unread": Known(
+        "L'historique du compte n'a pas été lu : le programme ne sait pas ce qu'est devenu un ordre qui ne figure plus "
+        "dans sa liste. Regardez vos positions et vos ordres dans le terminal."
+    ),
+    "xm_cancels.fate_unproven": Known(
+        "Un ordre en attente ne figure plus dans la liste du programme, qui ne sait pas s'il s'est exécuté. "
+        "Regardez vos positions et vos ordres dans le terminal."
+    ),
+    "xm_cancels.order_filled": Known(
+        "Après une demande d'arrêt ou une annulation, le programme constate qu'un ordre en attente s'est exécuté, en "
+        "tout ou en partie. Regardez vos positions."
+    ),
     # les mandats
     "mandate_exits.foreign_position": Known(
         "Une position du compte n'a pas été ouverte par le programme. Il ne lui applique pas les règles du mandat."

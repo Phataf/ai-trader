@@ -10,16 +10,17 @@ Le compte n'est jamais lu ni servi par un autre objet que ``XmGround`` : le faux
   d'entrée, donnés à toutes les pièces.
 - **Deux blocs ``brief`` ne s'emboîtent pas** : un bloc entoure la lecture d'un prix (``GuardedPrices``), d'autres la
   photographie, l'origine d'une position, la liste des ordres, les numéros manquants et la relecture des réponses. Ils
-  se suivent. Un bloc oublié ferait dormir la boucle, donc les fermetures, jusqu'à une minute. ``SendQuota.within``
-  en ouvre un autour de toute la préparation d'un envoi : le prix s'y lit donc sans le sien (``_price_block``).
+  se suivent. Un bloc oublié ferait dormir la boucle, donc les fermetures, jusqu'à une minute. Deux blocs contiennent
+  la lecture d'un prix : la préparation d'un envoi (``SendQuota.within``) et les faits d'une entrée
+  (``_facts_block``). Le prix s'y lit donc sans le sien (``_price_block``).
 - **Le courtier donné au répartiteur est nu** ; les lectures de l'émetteur des sorties passent par
   ``XmFailures.watched``. Une liaison perdue interrompt alors le passage au lieu de compter comme un refus.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
@@ -36,6 +37,7 @@ from traderia.control.kill_switch import KillSwitch
 from traderia.control.position_origin import SignedEntry
 from traderia.control.proof_schedule import ProofSchedule
 from traderia.control.risk.rules import RiskSettings, weekend_close_due
+from traderia.control.risk.worst_price import check_entry_order_type
 from traderia.control_service.base_outage import BaseOutage
 from traderia.control_service.emergency_exits import EmergencyExits
 from traderia.control_service.exit_alerts import ExitAlerts
@@ -45,10 +47,18 @@ from traderia.control_service.stop_exits import StopExits
 from traderia.control_service.unproven_outcomes import NUMBERLESS_HELD, NUMBERLESS_OVER, UnprovenOutcomes
 from traderia.control_service.xm_loop import XmAccountLoop, XmLoopSettings, XmState
 from traderia.control_service.xm_pulse import XmPulse
-from traderia.core.contracts import HoldingRules, KillSwitchCommand, ManagementCommand, SymbolSpec, TradingMode
+from traderia.core.contracts import (
+    HoldingRules,
+    KillSwitchCommand,
+    ManagementCommand,
+    OrderCommand,
+    SymbolSpec,
+    TradingMode,
+)
 from traderia.core.contracts.enums import CommandStatus, KillSwitchLevel, KillSwitchOrigin, ManagementAction
-from traderia.core.ports import BrokerPosition, BrokerTradeResult, Clock
+from traderia.core.ports import BrokerOrder, BrokerPosition, BrokerSymbolInfo, BrokerTradeResult, Clock
 from traderia.mt5 import translate
+from traderia.mt5.account_reads import AccountReads
 from traderia.mt5.command_checks import CommandVerifier
 from traderia.mt5.dispatch import Command, Dispatcher
 from traderia.mt5.entry_start import EntryStart
@@ -57,7 +67,7 @@ from traderia.mt5.missing_numbers import MissingNumbers, NumberStore
 from traderia.mt5.modifications import Modifications
 from traderia.mt5.outcome_reports import EntryJournal, OutcomeReports
 from traderia.mt5.position_numbers import RecordedNumbers
-from traderia.mt5.prepare import PreparationLimits, Readings, prepare_request
+from traderia.mt5.prepare import PreparationLimits, PreparationRefusedError, Readings, prepare_request
 from traderia.mt5.quota_patience import QuotaPatience
 from traderia.mt5.reconcile import OutstandingBook
 from traderia.mt5.timestamps import TimestampNormalizer
@@ -77,11 +87,12 @@ from .spaced_origins import SpacedOrigins
 from .xm_checks import EntryCheck, EntryChecks
 from .xm_connection import DevelopmentSession, XmConnection
 from .xm_entries import EntryRecords
-from .xm_exits import ExitParts, OrderCancelling, XmExits
+from .xm_exits import GATEWAY_READ, ExitParts, OrderCancelling, XmExits
 from .xm_failures import XmFailures
 from .xm_lease import LeaseInHand
 from .xm_mandate import XmLastMandate
 from .xm_prices import GuardedPrices, XmPrices
+from .xm_proven import refuse_unproven_claims
 from .xm_quota import Limiter, SendQuota
 from .xm_reading import AccountReader
 from .xm_scope import XmGround
@@ -222,14 +233,36 @@ class JudgedIntents(Intents, Protocol):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EntryWay:
     """Ce qu'une entrée emploie du service : l'envoi, seul chemin vers le courtier, la passerelle qui la retient, et les
-    réglages du risque des fermetures. ``JudgeSettings.risk`` les reçoit d'ici, jamais d'ailleurs."""
+    réglages du risque des fermetures. ``JudgeSettings.risk`` les reçoit d'ici, jamais d'ailleurs.
+
+    Pour les faits du jugement (``XmFacts``) : ``reads`` et ``prices`` sont ceux de la boucle, ``held`` les symboles des
+    positions et des ordres de sa dernière lecture, ``brief`` un bloc bref où un prix se lit sans le sien, et
+    ``normalizer`` l'heure du compte. ``spec`` traduit des caractéristiques déjà lues, avec l'heure de leur lecture : il
+    n'interroge pas le terminal. ``failures`` dit quelle erreur dépasse une seule intention."""
 
     send: Callable[[Command], CommandStatus | None]
     paused: Callable[[str], bool]  # prix en pause : aucune entrée sur ce symbole
     risk: RiskSettings
+    spec: Callable[[BrokerSymbolInfo, datetime], SymbolSpec]
+    reads: AccountReads
+    prices: GuardedPrices
+    held: Callable[[], frozenset[str]]
+    brief: Callable[[], AbstractContextManager[None]]
+    normalizer: TimestampNormalizer
+    failures: XmFailures
 
 
 # --- petites pièces de branchement
+
+
+def _refuse_unbounded(command: Command, spec: SymbolSpec | None) -> None:
+    """Le mode a pu changer depuis le jugement : la même règle, sur les caractéristiques qui servent à écrire cet ordre
+    (ADR 0050). Une fermeture, une annulation ou un stop déplacé n'est jamais retenu ici."""
+    if not isinstance(command, OrderCommand) or spec is None:  # sans caractéristiques, ``prepare_request`` refuse
+        return
+    check = check_entry_order_type(order_type=command.order_type, execution_mode=spec.execution_mode)
+    if not check.passed:
+        raise PreparationRefusedError("PRICE_NOT_BOUNDED", check.rule_id)
 
 
 class _WatchedOutcomes:
@@ -305,6 +338,11 @@ class _Assembly:
         world: World,
         awaited: Awaited,
     ) -> None:
+        refuse_unproven_claims(
+            ground.broker,
+            guardian_qualified=rules.guardian_qualified,
+            close_by_ticket_proven=rules.close_by_ticket_proven,
+        )
         self.ref = ground.scope.account_ref
         self.ground, self.reads, self.session, self.connection = ground, ground.reads, session, connection
         self.control, self.execution, self.keyring = control, execution, keyring
@@ -313,7 +351,7 @@ class _Assembly:
         self.clock, self.monotonic = world.clock, world.monotonic
         self.brief: Callable[[], AbstractContextManager[None]] = world.patience.brief
         self.quota = SendQuota(world.limiter, world.patience, monotonic=world.monotonic)
-        self.preparing = False
+        self.price_inside = False  # un bloc bref est ouvert, et un prix s'y lit
         self.failures = XmFailures(account_ref=self.ref, lease_taken=execution.lease.excluded)
         self.lease = LeaseInHand(
             execution.lease, account_ref=self.ref, failures=self.failures, monotonic=self.monotonic
@@ -370,14 +408,26 @@ class _Assembly:
         reading = self.exits.reading
         return None if reading is None else reading.positions
 
+    def _held_symbols(self) -> frozenset[str]:
+        """Rien n'est encore lu : aucun. La passe des faits lit elle-même les positions et les ordres, et ajoute ceux
+        qu'elle y trouve."""
+        reading = self.exits.reading
+        if reading is None:
+            return frozenset()
+        held: tuple[BrokerPosition | BrokerOrder, ...] = (*reading.positions, *reading.orders)
+        return frozenset(one.symbol for one in held)
+
     def _spec(self, symbol: str) -> SymbolSpec:
+        return self._translated(self.reads.symbol_info(symbol), self.clock.now())
+
+    def _translated(self, info: BrokerSymbolInfo, at: datetime) -> SymbolSpec:
         return translate.symbol_spec(
-            self.reads.symbol_info(symbol),
+            info,
             source=self.reads,
             mode=TradingMode.DEMO,
             account_ref=self.ref,
             server=self.session.account.server,
-            captured_at=self.clock.now(),
+            captured_at=at,
         )
 
     def _copied(self, account_ref: str) -> KillSwitchCommand | None:
@@ -386,7 +436,9 @@ class _Assembly:
         return self.control.stop_copy.confirmed(account_ref)
 
     def _reread(self) -> None:
-        self.reads.positions()
+        """Pour la passerelle, qui garde l'erreur pour elle : sans ``noting``, une panne du terminal passerait pour
+        celle de la base, et 15 minutes plus tard tout se fermerait."""
+        self.failures.noting(GATEWAY_READ, self.reads.positions)
 
     # --- envoi
 
@@ -413,16 +465,28 @@ class _Assembly:
         )
 
     def _price_block(self) -> AbstractContextManager[None]:
-        """La préparation d'un envoi est déjà un bloc bref, prix compris : elle n'en ouvre pas un second."""
-        return nullcontext() if self.preparing else self.brief()
+        """Un bloc bref déjà ouvert contient le prix : il ne s'en ouvre pas un second."""
+        return nullcontext() if self.price_inside else self.brief()
+
+    @contextmanager
+    def _with_prices(self) -> Iterator[None]:
+        self.price_inside = True
+        try:
+            yield
+        finally:
+            self.price_inside = False
+
+    @contextmanager
+    def _facts_block(self) -> Iterator[None]:
+        """Les faits d'une entrée, prix compris, dans un seul bloc bref."""
+        with self.brief(), self._with_prices():
+            yield
 
     def _prepare(self, command: Command) -> Callable[[], BrokerTradeResult]:
         """Appelée par ``SendQuota.within`` seulement."""
-        self.preparing = True
-        try:
+        with self._with_prices():
             readings = self._readings(command)
-        finally:
-            self.preparing = False
+        _refuse_unbounded(command, readings.spec)
         request = prepare_request(command, readings, self.rules.preparation, close_at_last_price=True)
         return partial(self.ground.broker.send, request)
 
@@ -637,7 +701,19 @@ class _Assembly:
     def _intents(self, send: Callable[[Command], CommandStatus | None]) -> JudgedIntents:
         """Un seul objet pour les entrées, les fermetures et la durée d'une coupure. Deux réglages différents
         fermeraient les positions à une heure et laisseraient entrer jusqu'à une autre."""
-        intents = self.awaited.intents(EntryWay(send=send, paused=self.guarded.paused, risk=self.rules.risk))
+        way = EntryWay(
+            send=send,
+            paused=self.guarded.paused,
+            risk=self.rules.risk,
+            spec=self._translated,
+            reads=self.reads,
+            prices=self.guarded,
+            held=self._held_symbols,
+            brief=self._facts_block,
+            normalizer=self.awaited.normalizer,
+            failures=self.failures,
+        )
+        intents = self.awaited.intents(way)
         if intents.risk_settings is not self.rules.risk:
             raise ValueError("réglages du risque : les entrées n'emploient pas ceux des fermetures")
         return intents

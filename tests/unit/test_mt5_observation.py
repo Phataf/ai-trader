@@ -253,6 +253,7 @@ def test_the_launcher_is_the_only_code_of_the_project_using_this_mode() -> None:
         "mt5/d12_launch.py",  # D12 : lecture unique, fiche v1.4
         "mt5/histo_launch.py",  # HISTO-XM : lecture unique de l'historique de barres, fiche v2.7.2
         "mt5/observation_launch.py",
+        "mt5/r_symbol_launch.py",  # caractéristiques d'exécution de R : lecture unique
     ]
     demo = Path(__file__).resolve().parents[1] / "demo"
     assert not [p.name for p in demo.glob("*.py") if "observation" in p.read_text("utf-8").lower().split('"""')[-1]]
