@@ -1,7 +1,8 @@
-"""Alerte : le carnet des sorties n'est pas encore relu, donc aucune fermeture ni annulation ne part (ADR 0058, § 8).
+"""Alerte : le carnet des sorties n'est pas encore relu, donc aucune fermeture ne part (ADR 0058, § 8).
 
 Celles qui étaient dues avant le redémarrage sont dans ce carnet, et personne ne les connaît. La ligne nomme donc tout
-ce que le compte montre ; ``decided`` dit seulement ce que ce programme a décidé de fermer.
+ce que le compte montre ; ``decided`` dit seulement ce que ce programme a décidé de fermer. Un ordre en attente y figure
+parce qu'il peut encore ouvrir une position, qui ne se fermerait pas : son annulation, elle, n'attend pas le carnet.
 
 - ``xm_exits.none_can_leave``, critique : après 60 secondes sans carnet, puis toutes les 5 minutes, et dès qu'une
   position, un ordre ou une décision s'ajoute. Elle ne se tait que devant un compte lu vide à ce passage, sans fermeture

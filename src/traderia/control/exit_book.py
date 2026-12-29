@@ -21,6 +21,16 @@ donc au même endroit.
 Un carnet relu depuis son journal est donc celui qui l'a écrit. Un journal qui enfreint ces règles n'est pas relu : sans
 carnet, ``exits_due`` reste absent et aucune entrée n'est jugée.
 
+**Une ligne arrivée trop tard ne rend pas le carnet illisible.** Un programme figé, puis remplacé, peut écrire encore
+une ligne à son réveil. À la relecture seulement :
+
+- une ligne sur une sortie **déjà finie** ne change rien ;
+- une fin prouvée **avant la réouverture** de la sortie, ou au même instant, ne la termine pas : elle reste due.
+
+Les deux restent au journal, et ``ignored`` les nomme. ``accounts`` : les comptes que ce carnet juge ; les lignes d'un
+autre compte ne comptent que par leur numéro. Tout autre défaut refuse le carnet entier : un trou, un doublon, une
+sortie jamais ouverte, une ligne illisible ou dont le compte n'est pas certain.
+
 Une sortie peut s'écrire avant la relecture du journal (S2 : aucune sortie n'est retenue par l'état du carnet). La
 relecture fusionne donc une ouverture sur une sortie déjà ouverte : sa raison rejoint la sortie ; une raison déjà portée
 ne change rien. L'ordre des raisons d'une sortie peut alors différer entre le carnet en mémoire et la relecture suivante
@@ -103,6 +113,23 @@ class ExitDone:
 type ExitEvent = ExitOpened | ReasonAdded | CommandIssued | ExitDone
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UnreadLine:
+    """Ligne que cette version ne sait pas lire, d'un compte certain : sa colonne et son corps le nomment tous deux. Une
+    version plus récente a pu l'écrire. Seul le carnet d'un autre compte peut s'en passer."""
+
+    account_ref: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class IgnoredLine:
+    """Ligne relue qui ne change pas le carnet : elle est arrivée après la fin de sa sortie."""
+
+    number: int
+    event: ExitEvent
+    why: str
+
+
 class ExitDutyStore(Protocol):
     """Journal des sorties, en ajout seul : relu dans l'ordre d'écriture, à l'identique.
 
@@ -115,11 +142,12 @@ class ExitDutyStore(Protocol):
     rien ajouter : une écriture à issue inconnue se reprend telle quelle, sans jamais créer un second événement. Le même
     ``event_id`` avec un autre contenu est refusé (``ExitStoreError``). **Intégralité** : une relecture qui trouve le
     journal entamé (queue tronquée, trou, compte d'une ligne différent de son événement, événement illisible) lève
-    ``ExitStoreError`` ; elle ne rend jamais une partie du journal pour le tout."""
+    ``ExitStoreError`` ; elle ne rend jamais une partie du journal pour le tout. Un événement illisible dont le compte
+    est certain peut se rendre comme ``UnreadLine`` : le carnet décide."""
 
     def append(self, event: ExitEvent) -> int: ...
 
-    def read_after(self, after: int) -> tuple[tuple[int, ExitEvent], ...]: ...
+    def read_after(self, after: int) -> tuple[tuple[int, ExitEvent | UnreadLine], ...]: ...
 
     def events(self) -> tuple[ExitEvent, ...]: ...
 
@@ -223,8 +251,11 @@ def _pick(
 
 
 class ExitBook:
-    def __init__(self, store: ExitDutyStore) -> None:
+    def __init__(self, store: ExitDutyStore, *, accounts: frozenset[str] | None = None) -> None:
+        """``accounts`` : les comptes jugés à la relecture ; ``None`` : tous."""
         self._store = store
+        self._accounts = accounts
+        self._ignored: list[IgnoredLine] = []
         self._exits: list[_Exit] = []  # dans l'ordre d'ouverture
         self._open: list[_Exit] = []
         self._read: dict[str, tuple[PositionNumbers, ...]] = {}  # par compte, la dernière lecture apprise
@@ -244,15 +275,57 @@ class ExitBook:
         """Numéro du dernier ajout relu ; 0 avant toute relecture."""
         return self._last_read
 
+    @property
+    def ignored(self) -> tuple[IgnoredLine, ...]:
+        return tuple(self._ignored)
+
     def read_journal(self) -> None:
         """Rattrapage : relit tout, puis les queues écrites entre-temps, jusqu'à une queue vide. Les numéros se suivent
-        sans trou ni doublon depuis 1 : sinon ``ExitBookError``, et rien n'est relu pour le tout."""
+        sans trou ni doublon depuis 1, tous comptes ensemble : sinon ``ExitBookError``, et rien n'est relu pour le
+        tout."""
         while tail := self._store.read_after(self._last_read):
             for number, event in tail:
                 if number != self._last_read + 1:
                     raise ExitBookError("numéros du journal discontinus : trou ou doublon")
-                self._apply(event, replay=True)
+                if self._accounts is None or event.account_ref in self._accounts:
+                    self._replay(number, event)
                 self._last_read = number
+
+    def _replay(self, number: int, event: ExitEvent | UnreadLine) -> None:
+        if isinstance(event, UnreadLine):
+            raise ExitBookError("événement illisible")
+        why = self._too_late(event)
+        if why is None:
+            self._apply(event, replay=True)
+        else:
+            self._ignored.append(IgnoredLine(number=number, event=event, why=why))
+
+    def _too_late(self, event: ExitEvent) -> str | None:
+        """Pourquoi cette ligne ne change rien ; ``None`` : elle compte, ou le carnet la refusera. Les sorties finies ne
+        se parcourent que pour une ligne douteuse : les fermetures dues attendent la fin de la relecture."""
+        if isinstance(event, ExitOpened):
+            return None
+        if isinstance(event, ReasonAdded) and event.reason is ManagementReason.INTENT:
+            return None  # toujours refusée, même tardive
+        current = self._of(event)
+        if current is None:
+            return "sortie déjà finie" if self._ended(event) else None
+        if isinstance(event, ExitDone) and event.positions_read_at <= current.opened_at and self._ended(event):
+            return "fin prouvée avant la réouverture de la sortie, ou au même instant"
+        return None
+
+    def _ended(self, event: ExitEvent) -> bool:
+        """Le journal porte déjà une sortie finie de cette position. Deux positions peuvent avoir porté le même
+        ticket : l'identifiant, s'il est écrit, dit laquelle."""
+        noted = event.position_identifier
+        numbers = known_numbers(event.position_ticket, noted)
+        return any(
+            one.done_at is not None
+            and one.account_ref == event.account_ref
+            and bool(numbers & one.numbers)
+            and (noted is None or one.identifier in (None, noted))
+            for one in self._exits
+        )
 
     def unconfirmed(self, account_ref: str) -> tuple[ExitEvent, ...]:
         """Événements du compte dont l'écriture a levé : peut-être écrits, pas encore appliqués au carnet."""
@@ -320,6 +393,17 @@ class ExitBook:
         with self._state:
             current = self._find(account_ref, position_ticket, identifier)
             return frozenset() if current is None else frozenset(current.numbers)
+
+    def aimed_at(self, account_ref: str, command_id: UUID) -> frozenset[int]:
+        """Les numéros de la position pour laquelle cette commande a été notée, même si sa sortie est finie ; vide :
+        jamais notée. Dit seulement ce qu'elle vise, jamais ce qu'elle est devenue : une note peut manquer."""
+        with self._state:
+            return frozenset(
+                number
+                for one in self._exits
+                if one.account_ref == account_ref and any(issued.command_id == command_id for issued in one.commands)
+                for number in one.numbers
+            )
 
     def recognised(
         self,

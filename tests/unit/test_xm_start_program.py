@@ -37,6 +37,7 @@ from traderia.core.ports import BrokerRequest, BrokerTradeResult, Clock, SecretV
 from traderia.core.provenance import EnvironmentKind
 from traderia.mt5.account_reads import AccountReads
 from traderia.mt5.errors import AccountVerificationError, AttestationError
+from traderia.mt5.exit_reads import NothingCounted
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.guardian_bridge import GuardianFiles, HeartbeatWriter
 from traderia.mt5.read_lock import READ_LOCK_HELD, ReadLockRefusedError
@@ -206,6 +207,7 @@ class Desk:
                 monotonic=self.supplier.monotonic,
                 limiter=self.supplier.place,
                 patience=self.supplier.patience,
+                exit_reads=NothingCounted(),
             ),
             awaited=replace(
                 self.supplier.awaited(without),

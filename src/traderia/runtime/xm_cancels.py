@@ -77,6 +77,7 @@ _NOT_SIGNED: Final = "xm_cancels.not_signed"
 _ORDERS_UNREAD: Final = "xm_cancels.orders_unread"
 _SIGNING_FAILED: Final = "xm_cancels.signing_failed"
 _UNCERTAIN: Final = "xm_cancels.uncertain"
+_SAME_FACT: Final = {_UNCERTAIN: "resting_orders.uncertain"}  # deux lignes, un seul incident pour le propriétaire
 
 _WHY: Final[Mapping[ManagementReason, str]] = {
     ManagementReason.PENDING_EXPIRY: "annulé à l'arrêt demandé",
@@ -140,6 +141,7 @@ class XmCancels:
         self._brief = brief
         self._failures = failures
         self._alerts = RepeatedAlerts(monotonic)
+        self._told: dict[str, set[int | None]] = {}  # alertes en cours, et les ordres que chacune nomme
         self._last: dict[int, ExitAct] = {}  # réponse au dernier essai de chaque ordre encore dû
 
     def decide(self, orders: Sequence[BrokerOrder], *, stopping: bool) -> bool:
@@ -310,6 +312,7 @@ class XmCancels:
             self._tell(_FATE_UNPROVEN, ticket)
             return
         seen_here = self._orders.over(ticket)
+        self._tell_ends(ticket)
         if fate.end is OrderEnd.NOTHING_OPENED:
             _log.info("xm_cancels.order_over", account_ref=self._ref, order_ticket=ticket)
             return
@@ -323,12 +326,25 @@ class XmCancels:
 
     def _tell(self, event: str, ticket: int | None, what: str | None = None) -> None:
         if self._alerts.due(f"{event}:{ticket}", what):
+            self._told.setdefault(event, set()).add(ticket)
             _log.critical(event, account_ref=self._ref, order_ticket=ticket, what=what)
 
     def _unread(self, tickets: list[int], what: str) -> None:
         """Tous les ordres sans sort, nommés : l'alerte ne finit pas au premier prouvé, et reparle s'ils changent."""
         if self._alerts.due(_HISTORY_UNREAD, (what, *tickets)):
+            self._told.setdefault(_HISTORY_UNREAD, set()).update(tickets)
             _log.critical(_HISTORY_UNREAD, account_ref=self._ref, order_tickets=tickets, what=what)
+
+    def _tell_ends(self, proven: int) -> None:
+        """Le sort de cet ordre est prouvé : il n'attend plus rien. Chaque alerte finit, sur sa propre ligne, avec le
+        dernier ordre qu'elle nomme. Un passage sans elle, ou une lecture qui manque, ne finit rien."""
+        for event, tickets in tuple(self._told.items()):
+            tickets.discard(proven)
+            if tickets:
+                continue
+            del self._told[event]
+            if event != _UNCERTAIN or not self._orders.unsure:  # sinon ``RestingOrders`` dit encore ce fait
+                _log.warning("xm_cancels.cleared", account_ref=self._ref, ended=[_SAME_FACT.get(event, event)])
 
     def _cancelled(self, command: ManagementCommand) -> None:
         _log.warning(

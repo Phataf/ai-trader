@@ -42,9 +42,23 @@ _OTHER_READER: Final = "exit_alert."
 _EVENT_NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*")
 _CASE_FIELDS: Final = {"position_ticket": "position", "position_tickets": "position", "symbol": "symbol"}
 _COMMAND_FIELD: Final = {"command_id": "command"}
+_ORDER_FIELD: Final = {"order_ticket": "order"}
 
 _BETWEEN_SENTENCES: Final = re.compile(r"(?<=\.) ")
-_ASKS: Final = ("Regardez", "Fermez", "Vérifiez", "Posez", "Retirez", "Redémarrez", "Ne comptez", "Une personne")
+_ASKS: Final = (
+    "Regardez",
+    "Fermez",
+    "Vérifiez",
+    "Posez",
+    "Retirez",
+    "Redémarrez",
+    "Signez",
+    "Ne comptez",
+    "Une personne",
+    "Vous seul",
+    "Son numéro",
+    "Ne corrigez",
+)
 """Les débuts de phrase qui demandent un geste."""
 
 _WRONG_ACCOUNT: Final = "wrong_account"
@@ -54,7 +68,8 @@ _NO_LINK: Final = "xm_connection.unproven"
 _BARE: Final = "stop_exits.missing"
 _BOOK_UNREADABLE: Final = "exit_journal_unreadable"
 _BOOK_NOT_READ: Final = "xm_exits.none_can_leave"
-_STOP_DEFECTS_OVER: Final = "emergency_exits.cleared"  # sa fin nomme, dans ``ended``, les défauts qui ont cessé
+_NAME_WHAT_ENDS: Final = frozenset({"emergency_exits.cleared", "resting_orders.cleared", "xm_cancels.cleared"})
+"""Ces fins nomment, dans la liste ``ended``, ce qui a cessé : les autres alertes restent en cours."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +79,7 @@ class Known:
     lasting: bool = False  # le service est arrêté : son silence ne dit rien
     said_by: str = ""  # se tait tant que ce fait-là est ouvert : il la dit déjà
     by_command: bool = False  # sa fin ne parle que d'une commande : les autres restent en cours
+    by_order: bool = False  # un fait arrivé une fois pour chaque ordre, sans fin : un autre ordre se dit aussi
 
 
 _JOURNAL: Final = "Le journal des ordres est abîmé ou incohérent. Aucune entrée ne doit partir avant une vérification."
@@ -120,7 +136,11 @@ KNOWN: Final[Mapping[str, Known]] = {
     ),
     "runtime.xm_base_unread": Known("Le service ne démarre pas : sa base ne se lit pas."),
     "runtime.simulation_base_unread": Known("La simulation ne démarre pas : sa base ne se lit pas."),
-    "xm_service.start_refused": Known("Le service refuse de démarrer. La raison est au journal du service."),
+    "xm_service.start_refused": Known(
+        "Le service refuse de démarrer : le programme refusé ne surveille rien et ne ferme rien. Regardez le "
+        "terminal : si une position y est ouverte, seul son stop la protège peut-être. La raison est au "
+        "journal du service."
+    ),
     "xm_service.mandate_before_clock": Known(
         "Le mandat commence avant la première mesure de l'heure : aucune entrée ne partira. Il faut un autre mandat."
     ),
@@ -190,6 +210,10 @@ KNOWN: Final[Mapping[str, Known]] = {
     "xm_mandate.unread": Known(
         "Le mandat signé ne se lit plus. Les entrées sont arrêtées, et les fermetures que le mandat demande ne se "
         "décident plus. Regardez vos positions."
+    ),
+    "position_ceiling.mandate_above": Known(
+        f"{_ENTRIES} : le mandat signé en permet plus que le plafond du compte (six au plus, ordres en attente "
+        "compris). Ce plafond ne retient aucune fermeture. Signez un mandat qui le respecte."
     ),
     "xm_reading.entries_unread": Known(
         "La liste des entrées signées ne se lit plus. Le service ne sait plus dire si une position sans stop est à "
@@ -287,6 +311,15 @@ KNOWN: Final[Mapping[str, Known]] = {
         "Une fermeture est signée, mais sa note au carnet a échoué. Vérifiez la position dans le terminal."
     ),
     "management_command_previous_unreadable": Known(_PERHAPS_LEFT),
+    "management_command_record_damaged": Known(
+        "Une ancienne fermeture a changé ou ne se lit plus dans la base. Le programme n'ouvre plus de position, et une "
+        "fermeture peut attendre. Regardez vos positions et leurs stops."
+    ),
+    "damaged_close.position_held": Known(
+        "Le programme ne peut plus fermer une position ouverte : une demande de fermeture, peut-être la sienne, est "
+        "abîmée dans la base, et XM n'en donne pas l'issue. Regardez son stop. Vous seul pouvez la fermer, dans "
+        "MetaTrader 5, onglet « Trade ». Son numéro est au journal du service. Ne corrigez rien dans la base."
+    ),
     "management_command_signing_failed": Known(_NOT_LEFT),
     "management_command_ticket_of_another_position": Known(_UNSURE_POSITION),
     "exit_position_unrecognised": Known(_UNSURE_POSITION),
@@ -334,7 +367,8 @@ KNOWN: Final[Mapping[str, Known]] = {
     ),
     "xm_cancels.order_filled": Known(
         "Après une demande d'arrêt ou une annulation, le programme constate qu'un ordre en attente s'est exécuté, en "
-        "tout ou en partie. Regardez vos positions."
+        "tout ou en partie. Regardez vos positions.",
+        by_order=True,
     ),
     # les mandats
     "mandate_exits.foreign_position": Known(
@@ -365,6 +399,7 @@ URGENT: Final[frozenset[str]] = frozenset(
         "account_reads.account_changed",
         "xm_connection.account_refused",
         "xm_loop.halted",
+        "xm_service.start_refused",
         "runtime.unexpected_error",
         "kill_switch_copy_conflict",
         "command_journal.integrity_broken",
@@ -396,7 +431,7 @@ URGENT_UNDER_STOP: Final[frozenset[str]] = frozenset({"xm_reading.orders_unknown
 
 ENDS: Final[Mapping[str, tuple[str, ...]]] = {
     "base_outage.ended": ("base_outage.lasting", "base_outage.limit_reached", "base_outage.stop_not_in_place"),
-    _STOP_DEFECTS_OVER: (
+    "emergency_exits.cleared": (
         "emergency_exits.stop_unread",
         "emergency_exits.stop_not_copied",
         "emergency_exits.not_hedging",
@@ -410,6 +445,20 @@ ENDS: Final[Mapping[str, tuple[str, ...]]] = {
         "stop_exits.unjudged",
     ),
     "stop_exits.judged_again": ("stop_exits.unjudged",),
+    "resting_orders.cleared": ("resting_orders.foreign", "resting_orders.uncertain"),
+    "xm_cancels.cleared": (
+        "resting_orders.uncertain",
+        "xm_cancels.advice_alert",
+        "xm_cancels.no_room",
+        "xm_cancels.waits_for_the_stop",
+        "xm_cancels.orders_unread",
+        "xm_cancels.not_signed",
+        "xm_cancels.signing_failed",
+        "xm_cancels.history_unread",
+        "xm_cancels.fate_unproven",
+    ),
+    "management_command_record_restored": ("management_command_record_damaged",),
+    "damaged_close.position_free": ("damaged_close.position_held",),
     "kill_switch_copy_agreed": ("kill_switch_copy_conflict",),
     "mandate_exits.cleared": (
         "mandate_exits.foreign_position",
@@ -424,6 +473,7 @@ ENDS: Final[Mapping[str, tuple[str, ...]]] = {
     "xm_snapshots.written_again": ("xm_snapshots.late",),
     "xm_alerts.proven": ("xm_alerts.still_closed",),
     "xm_mandate.read_again": ("xm_mandate.unread",),
+    "position_ceiling.mandate_within": ("position_ceiling.mandate_above",),
     "xm_reading.entries_read_again": ("xm_reading.entries_unread",),
     "xm_reading.orders_read_again": ("xm_reading.orders_unknown", "xm_reading.orders_unread"),
     "undated_price.alive": ("undated_price.still",),
@@ -539,7 +589,7 @@ class CriticalLines:
     def _end(self, event: str, fields: Mapping[str, Any], place: Place) -> None:
         over: list[Incident] = []
         for kind in ENDS[event]:
-            if event == _STOP_DEFECTS_OVER and kind not in _ended(fields):
+            if event in _NAME_WHAT_ENDS and kind not in _ended(fields):
                 continue
             incident = self._latest(kind)
             if incident is None or incident.state is Event.CLOSED:
@@ -638,7 +688,7 @@ def _parsed(data: bytes) -> dict[str, Any] | None:
 
 
 def _ended(fields: Mapping[str, Any]) -> list[object]:
-    """Les défauts que la ligne dit finis ; aucun si elle ne les nomme pas : rien ne se devine."""
+    """Les alertes que la ligne dit finies ; aucune si elle ne les nomme pas : rien ne se devine."""
     named = fields.get("ended")
     return named if isinstance(named, list) else []
 
@@ -651,9 +701,12 @@ def _unlisted(event: str) -> str:
 
 
 def _cases(incident_id: str, kind: str, fields: Mapping[str, Any]) -> frozenset[str]:
-    """Empreintes des positions, symboles ou commandes de la ligne, salées par l'incident : rien n'est nommé."""
-    known = KNOWN.get(kind)
-    names = _CASE_FIELDS if known is None or not known.by_command else _COMMAND_FIELD
+    """Empreintes des positions, symboles, commandes ou ordres de la ligne, salées par l'incident : rien n'est nommé."""
+    known, names = KNOWN.get(kind), _CASE_FIELDS
+    if known is not None and known.by_command:
+        names = _COMMAND_FIELD
+    elif known is not None and known.by_order:
+        names = _ORDER_FIELD
     found: set[str] = set()
     for name, what in names.items():
         value = fields.get(name)

@@ -246,7 +246,7 @@ class RiskEngine:
             _run(rules.RULE_LOSS_BUDGET, lambda: rules.check_loss_budget(ledger=ledger, budget=mandate.loss_budget)),
             _run(
                 rules.RULE_MAX_POSITIONS,
-                lambda: rules.check_positions(open_positions=ctx.open_positions, limits=limits),
+                lambda: rules.check_positions(open_positions=ctx.open_positions, limits=limits, settings=settings),
             ),
             _run(rules.RULE_TRADES_PER_DAY, lambda: rules.check_trades_today(ledger=ledger, limits=limits)),
             _run(

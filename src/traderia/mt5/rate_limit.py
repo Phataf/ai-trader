@@ -45,9 +45,11 @@ Lectures d'une sortie (D4 : « fermeture, réduction, annulation d'un ordre en a
 lectures ») : seule une commande de gestion signée qui déclare une sortie (``declares_exit`` : CLOSE, PARTIAL_CLOSE,
 CANCEL_PENDING) ouvre la réserve à ses propres lectures, dans le bloc ``Mt5Broker.exit_reads`` : vérification du compte,
 positions, ordres, caractéristiques du symbole, réconciliation de cette commande. La signature est vérifiée localement,
-sans requête, avant l'ouverture du bloc. Aucune méthode de lecture n'accepte de drapeau de sortie. L'envoi reste jugé
-par ``is_exit_request`` sur la position relue : une commande qui déclare une sortie sans en être une (position
-disparue, retournée) a pris ses lectures dans la réserve, et son envoi est ordinaire ou refusé à la préparation.
+sans requête, avant l'ouverture du bloc. Avant la signature, une sortie que le carnet du contrôle tient pour due l'ouvre
+aussi (``Mt5Broker.due_exit_reads``, amendement 2). Aucune méthode de lecture n'accepte de drapeau de sortie. L'envoi
+reste jugé par ``is_exit_request`` sur la position relue : une commande qui déclare une sortie sans en être une
+(position disparue, retournée) a pris ses lectures dans la réserve, et son envoi est ordinaire ou refusé à la
+préparation.
 
 Limites connues (D4 (i)) : un stop resserré (SLTP) prend la part ordinaire ; il garde la priorité d'une réduction du
 risque dans l'ordonnanceur. Texte de D4 : « Resserrer un stop : Ordinaire (proposé) », car un stop suiveur viderait la
@@ -252,6 +254,15 @@ class _Bucket:
         window_wait = 0.0 if len(self._window) < self._per_minute else self._window[0] + MINUTE_SECONDS - now
         return max(token_wait, window_wait)
 
+    def least_seconds(self, now: float, requests: int) -> float:
+        """Le temps que ``requests`` demandes de suite prennent au moins : le débit seul, sans les plafonds."""
+        tokens = min(self._burst, self._tokens + (now - self._last) * self._rate)
+        return max(0.0, (requests - tokens) / self._rate)
+
+    def places(self, now: float) -> int:
+        """Demandes encore permises dans la minute glissante."""
+        return self._per_minute - sum(at > now - MINUTE_SECONDS for at in self._window)
+
     def take(self, now: float) -> None:
         self._tokens -= 1.0
         self._window.append(now)
@@ -415,6 +426,30 @@ class RateLimiter:
             now = self._monotonic()
             self._refresh(now)
             return self._wait(category, self._buckets(category, symbol, now, for_exit=for_exit), now, for_exit=for_exit)
+
+    @property
+    def journal_unread(self) -> bool:
+        """D4-bis : blocage en cours, le journal des budgets n'a pas pu se relire."""
+        with self._lock:
+            self._refresh(self._monotonic())
+            return self._unread
+
+    def minute_places(self, category: RequestCategory, *, for_exit: bool = False) -> int:
+        """Demandes de cette catégorie encore permises par les plafonds par minute, sans rien compter ni attendre. Le
+        débit et le budget partagé n'y sont pas."""
+        with self._lock:
+            now = self._monotonic()
+            self._refresh(now)
+            return min(bucket.places(now) for _, bucket in self._buckets(category, None, now, for_exit=for_exit))
+
+    def least_seconds(self, category: RequestCategory, requests: int, *, for_exit: bool = False) -> float:
+        """Le temps que ``requests`` demandes de suite prendront **au moins**, sans rien compter ni attendre : le débit
+        seul. Les plafonds par minute, le budget partagé et le blocage ne peuvent que l'allonger."""
+        with self._lock:
+            now = self._monotonic()
+            self._refresh(now)
+            buckets = self._buckets(category, None, now, for_exit=for_exit)
+            return max(bucket.least_seconds(now, requests) for _, bucket in buckets)
 
     def _shared_ceilings(self, scope: BudgetScope, category: RequestCategory, *, for_exit: bool) -> dict[str, int]:
         ceilings = scope.shared_ceilings(self._policy, category)

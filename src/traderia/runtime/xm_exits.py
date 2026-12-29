@@ -17,6 +17,11 @@ mandat (``mandate_exits``), durée d'une coupure (``base_outage``), retards (``e
 - **Une sortie qui n'est pas partie** attend (``WAITS``) si la cause est dehors : marché fermé, aucun prix, quota
   occupé, position peut-être autre, réponse relue à ce passage et toujours sans preuve. Elle est ``BLOCKED`` si la panne
   est la nôtre, ou si la réponse précédente n'a pas été relue : le gardien doit alors pouvoir prendre le relais.
+- **La réserve des lectures va tour à tour** aux fermetures dues (``exit_turns``), le danger d'abord (``exit_order``) :
+  une sortie qui échoue toujours ne prend pas la place des autres. Une sortie qui attend ne relit plus rien ; ce que sa
+  lecture apprenait au carnet vient de la lecture de ce passage.
+- **Une fermeture qui a échoué garde sa réponse jusqu'au passage suivant** : la relire aussitôt prendrait les lectures
+  de la boucle pour la même réponse. Exceptions, ce qu'une étape du même passage peut lever (``_FREED``).
 - **Marché fermé** : après un premier refus du courtier, rien ne part tant que l'horaire le dit fermé
   (``opening_wait``).
 - **Entre deux essais, la réponse du dernier reste** (``NEXT_TRY``) : sinon la pause effacerait une panne qui dure, et
@@ -27,7 +32,7 @@ mandat (``mandate_exits``), durée d'une coupure (``base_outage``), retards (``e
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import partial
 from typing import Final, Protocol
@@ -36,10 +41,11 @@ from uuid import UUID
 from traderia.control.absence import FlatWatch
 from traderia.control.exit_book import ExitBookError, ExitStoreError
 from traderia.control.exits import ExitDuty
-from traderia.control.position_identity import AmbiguousPositionError, known_numbers, the_one
+from traderia.control.position_identity import AmbiguousPositionError, is_same, known_numbers, numbers_of, the_one
 from traderia.control_service.base_outage import BaseOutage
 from traderia.control_service.emergency_exits import EmergencyExits
 from traderia.control_service.exit_alerts import DueSince, ExitAlerts, WaitCause
+from traderia.control_service.exit_order import ExitRank, rank
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import DueExit, due_closes
 from traderia.control_service.mandate_exits import HeldPosition, MandateExits, Undecided
@@ -49,6 +55,8 @@ from traderia.control_service.xm_loop import BaseLostError, ExitAct, ServiceHalt
 from traderia.core.ports import BrokerOrder, BrokerPosition
 from traderia.observability.logging import get_logger
 
+from .exit_sending import positions_to_come
+from .exit_turns import ExitTurns
 from .opening_wait import OpeningWait
 from .xm_failures import KNOWN, XmFailures
 from .xm_reading import AccountReading, UnprovenListError
@@ -67,6 +75,9 @@ GATEWAY_READ: Final = "gateway_positions"
 _OUTSIDE: Final = frozenset(
     {WaitCause.MARKET_CLOSED, WaitCause.NO_PRICE, WaitCause.QUOTA_BUSY, WaitCause.POSITION_DOUBT}
 )
+
+_FREED: Final = frozenset({WaitCause.POSITION_DOUBT, WaitCause.BASE_SLOW, WaitCause.BASE_DOWN})
+"""Ce qui peut cesser au même passage : une position se reconnaît, la base répond de nouveau. La sortie se retente."""
 
 
 class ExitDoubt(StrEnum):
@@ -119,7 +130,8 @@ class ExitParts:
     """``held`` : les positions réduites à ce que le mandat demande (``held_positions.HeldPositions.of``).
     ``server_offset`` : l'écart de l'heure du serveur, ``None`` s'il est en doute. ``hedging`` : le compte vérifié tient
     ses positions une à une. ``link_proven`` : la session et la liaison au serveur l'étaient à la dernière réponse.
-    Seule pièce facultative : sans elle, une coupure sur un compte vide donne une alerte de trop, jamais un silence."""
+    Sans elle, une coupure sur un compte vide donne une alerte de trop, jamais un silence. ``turns`` : celui que reçoit
+    aussi ``DueReads`` ; sans lui, l'ordre reste celui d'avant. Ces deux pièces seules sont facultatives."""
 
     recovery: ExitRecovery
     reader: Reading
@@ -137,6 +149,7 @@ class ExitParts:
     outage: BaseOutage
     failures: XmFailures
     link_proven: Callable[[], bool] | None = None
+    turns: ExitTurns = field(default_factory=ExitTurns)
 
 
 class XmExits:
@@ -153,6 +166,7 @@ class XmExits:
         self._base_lost = False
         self._answers: dict[DueExit, ExitAct] = {}  # du dernier essai de chaque sortie encore due
         self._asked: set[DueSince | None] = set()  # fermetures essayées à ce passage
+        self._kept: set[DueExit] = set()  # celles dont la réponse vaut jusqu'au passage suivant
         self._proven = False  # bail et compte prouvés depuis le lancement : la boucle ne lit rien avant
         self._stopping = False  # arrêt demandé : il ne se reprend pas
         self._flat = FlatWatch()
@@ -163,6 +177,8 @@ class XmExits:
         """À la première étape de chaque passage."""
         self._reading, self._unread, self._base_lost = None, None, False
         self._asked.clear()
+        self._kept.clear()
+        self._parts.turns.begin()
         self._parts.failures.begin()
 
     def read(self) -> bool:
@@ -189,6 +205,10 @@ class XmExits:
             self._parts.outage.sending()
         self._flat.look(reading.snapshot)
         self._unwritten = not self._noted(reading)
+        book = self._parts.recovery.book
+        if book is not None:
+            waiting = positions_to_come(reading.orders, reading.unknown_orders)
+            book.learn(self._ref, reading.numbers, orders=waiting)
         return True
 
     def _noted(self, reading: AccountReading) -> bool:
@@ -262,16 +282,47 @@ class XmExits:
     # --- faire partir
 
     def due(self) -> tuple[DueExit, ...] | None:
-        """``None`` : carnet non relu. Ne lit ni la base ni le courtier. Les fermetures jamais essayées d'abord : les
-        nouveaux essais des autres ne prennent pas leur place dans le quota."""
+        """``None`` : carnet non relu. Ne lit ni la base ni le courtier. Dans l'ordre d'``exit_order`` ; à égalité,
+        celle qui n'a pas eu la réserve des lectures depuis le plus longtemps, puis celle qui n'a pas de stop."""
         closes = due_closes(self._parts.recovery, self._ref)
-        return None if closes is None else tuple(sorted(closes, key=self._tried)) + self._parts.cancels.due()
+        if closes is None:
+            return None
+        waiting = self._parts.turns.order(sorted(closes, key=self._protected))
+        return tuple(sorted((*waiting, *self.due_orders()), key=self._rank))
 
-    def _tried(self, due: DueExit) -> bool:
-        """Une fermeture a déjà été signée pour cette sortie ; sans carnet relu, on ne sait pas."""
+    def due_orders(self) -> tuple[DueExit, ...]:
+        """Les annulations seules. Elles ne viennent pas du carnet et n'y écrivent rien : non relu, il ne les retient
+        pas."""
+        return self._parts.cancels.due()
+
+    def _rank(self, due: DueExit) -> ExitRank:
+        if due.position_ticket is None:
+            return ExitRank.CANCELLATION
+        duty = self._duty(due)
+        tries = 0 if duty is None else self._parts.turns.tries(duty)
+        return rank(tries, no_stop=not self._protected(due))
+
+    def _protected(self, due: DueExit) -> bool:
+        """La lecture de ce passage montre son stop. Sans lecture, ou si deux positions répondent à la même sortie, il
+        est en doute : elle passe avant toute annulation."""
+        held = self._held(due)
+        return held is not None and held.stop_loss is not None
+
+    def untried(self) -> int:
+        """Combien de positions du programme, lues à ce passage, n'ont encore eu aucune fermeture signée : chacune peut
+        en demander une à tout moment. Zéro sans lecture ou sans carnet : les nouveaux essais ne laissent alors rien."""
+        book, reading = self._parts.recovery.book, self._reading
+        if book is None or reading is None:
+            return 0
+        tried = frozenset(number for one in book.open_duties(self._ref) if one.commands for number in one.numbers)
+        ours = (numbers_of(one) for one in reading.positions if one.magic == self._magic)
+        return sum(not is_same(tried, one) for one in ours)
+
+    def _duty(self, due: DueExit) -> ExitDuty | None:
+        """La sortie du carnet dont il s'agit ; ``None`` aussi sans carnet relu."""
         book = self._parts.recovery.book
         duties = () if book is None else book.open_duties(self._ref)
-        return any(bool(one.commands) for one in duties if self._is_of(one, due))
+        return next((one for one in duties if self._is_of(one, due)), None)
 
     @staticmethod
     def _is_of(duty: ExitDuty, due: DueExit) -> bool:
@@ -282,6 +333,8 @@ class XmExits:
 
     def act(self, due: DueExit) -> ExitAct:
         self._asked.add(due.alert_key)
+        if due in self._kept and due in self._answers:
+            return self._answers[due]
         if self._parts.opening.holds(due, self._symbol(due)):
             self._held_back(due, WaitCause.MARKET_CLOSED)
             return ExitAct.WAITS
@@ -316,22 +369,30 @@ class XmExits:
             return ExitAct.WAITS if self._reread(due) else ExitAct.BLOCKED
         answer = last if cause is WaitCause.NEXT_TRY else self._answer(cause, done=done)
         self._answers[due] = answer
+        if cause not in _FREED and self._parts.turns.served(due.position_ticket):
+            self._kept.add(due)
         return answer
 
     def _symbol(self, due: DueExit) -> str | None:
         """Celui de la lecture de ce passage ; ``None`` si la cible n'y est pas, ou si deux positions y répondent : rien
-        n'est alors retenu. Une position se reconnaît comme pour l'envoi, à son identifiant : le marché fermé d'une
-        autre, qui porte aujourd'hui son ancien ticket, ne la retient pas."""
+        n'est alors retenu."""
         if self._reading is None:
             return None
         if due.position_ticket is None:
             return next((one.symbol for one in self._reading.orders if one.ticket == due.order_ticket), None)
+        held = self._held(due)
+        return None if held is None else held.symbol
+
+    def _held(self, due: DueExit) -> BrokerPosition | None:
+        """La position de cette fermeture, à la lecture de ce passage. Elle se reconnaît comme pour l'envoi, à son
+        identifiant : une autre, qui porte aujourd'hui son ancien ticket, n'est pas prise pour elle."""
+        if self._reading is None or due.position_ticket is None:
+            return None
         known = known_numbers(due.position_ticket, due.position_identifier)
         try:
-            held = the_one(known, self._reading.positions, due.position_identifier)
+            return the_one(known, self._reading.positions, due.position_identifier)
         except AmbiguousPositionError:
             return None
-        return None if held is None else held.symbol
 
     @staticmethod
     def _answer(cause: WaitCause | None, *, done: bool) -> ExitAct:
@@ -346,7 +407,7 @@ class XmExits:
         book = self._parts.recovery.book
         if self._unread is None or book is None:
             return False
-        duty = next((one for one in book.open_duties(self._ref) if self._is_of(one, due)), None)
+        duty = self._duty(due)
         issued = frozenset(one.command_id for one in duty.commands) if duty is not None else frozenset()
         return not self._unread or (bool(issued) and issued.isdisjoint(self._unread))
 
@@ -437,6 +498,7 @@ class XmExits:
         if due is not None:
             self._answers = {one: answer for one, answer in self._answers.items() if one in due}
             parts.opening.keep(due)
+            parts.turns.keep(due)
             parts.alerts.unread_book.read()
         else:
             parts.alerts.unread_book.unread(self._seen(), decided=parts.recovery.decided_unread(self._ref))

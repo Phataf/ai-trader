@@ -120,6 +120,9 @@ PROTECTIVE_REASONS: Final = frozenset(
 MULTI_DAY_HORIZONS: Final = frozenset({StrategyHorizon.SWING, StrategyHorizon.POSITION})
 CLOSING_ACTIONS: Final = frozenset({ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE})
 ENTRY_STATUSES: Final = frozenset({ValidationStatus.DEMO_ADMITTED, ValidationStatus.OFFENSIVE_QUALIFIED})
+# Décision du propriétaire (2026-12-27) : positions et ordres en attente d'un compte, comptés ensemble, quel que soit le
+# mandat signé. Au-delà, toutes les fermetures dues ensemble ne partiraient pas dans la minute.
+MAX_ACCOUNT_POSITIONS: Final = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +136,7 @@ class RiskSettings:
     clock_skew_seconds: int = 2
     news_min_importance: str = "MODERATE"  # provisoire (question 3) ; MODERATE est le « MEDIUM » du calendrier MT5
     friday_cutoff_utc_minute: int | None = 18 * 60  # H-XM-SESSION-FRI-CUTOFF ; None : inconnue
+    max_account_positions: int = MAX_ACCOUNT_POSITIONS  # un réglage l'abaisse, aucun ne le relève
 
     def __post_init__(self) -> None:
         cutoff = self.friday_cutoff_utc_minute
@@ -145,6 +149,7 @@ class RiskSettings:
             "integrity_max_age_hours": (1, 26),
             "calendar_max_age_hours": (1, 48),
             "clock_skew_seconds": (0, 10),
+            "max_account_positions": (1, MAX_ACCOUNT_POSITIONS),
         }
         for name, (low, high) in bounds.items():
             value = getattr(self, name)
@@ -450,9 +455,14 @@ def check_loss_budget(*, ledger: MandateLedgerState, budget: LossBudget) -> Chec
     return _ok(RULE_LOSS_BUDGET)
 
 
-def check_positions(*, open_positions: int, limits: RiskLimits) -> CheckResult:
+def check_positions(*, open_positions: int, limits: RiskLimits, settings: RiskSettings | None = None) -> CheckResult:
+    """Le plus petit des deux nombres, celui du mandat et celui du compte. ``open_positions`` compte ensemble toutes les
+    positions du compte, même ouvertes à la main, et tous ses ordres en attente."""
     if open_positions >= limits.max_positions:
         return _no(RULE_MAX_POSITIONS, "nombre maximal de positions atteint")
+    ceiling = (settings or RiskSettings()).max_account_positions
+    if open_positions >= ceiling:
+        return _no(RULE_MAX_POSITIONS, f"plafond du compte atteint : {ceiling} positions et ordres en attente au plus")
     return _ok(RULE_MAX_POSITIONS)
 
 

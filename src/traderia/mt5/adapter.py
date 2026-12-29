@@ -37,6 +37,7 @@ from enum import IntEnum
 from typing import Any, Final, Protocol
 
 from traderia.config.loading import ConfigError
+from traderia.control.exits import ExitDuty
 from traderia.control.keys import HmacKeyRing
 from traderia.core.contracts.account import TRADE_MODE_BY_RAW
 from traderia.core.contracts.enums import DataOrigin, ReportedTradeMode, RequestCategory, Side
@@ -636,8 +637,26 @@ class Mt5Broker:
             block.stopped_by = error.code
         return error
 
+    @contextmanager
+    def due_exit_reads(self, duty: ExitDuty) -> Iterator[None]:
+        """Avant la signature (ADR 0024, amendement 2) : les lectures de ce bloc sont celles d'une sortie que le carnet
+        du contrôle tient pour due (``ExitBook.open_duties``), sur ce compte. Elles prennent la réserve des sorties,
+        sauf pendant le blocage d'un journal des quotas illisible, où le bloc ne change rien : la fermeture ne
+        partirait pas, faute de prix. Aucune imbrication ; la demande de trading reste jugée par
+        ``is_exit_request``."""
+        self._check_thread()
+        if self._exit_reads is not None or self._entry_reads is not None:
+            raise ExitReadsError("bloc de lectures déjà ouvert")
+        if type(duty) is not ExitDuty or duty.account_ref != self.account_ref:
+            raise ExitReadsError("sortie d'un autre compte, ou que le carnet ne porte pas")
+        self._exit_reads = not self._limiter.journal_unread
+        try:
+            yield
+        finally:
+            self._exit_reads = None
+
     def _take_read(self, category: RequestCategory, symbol: str | None = None) -> None:
-        """Quota d'une lecture : réserve des sorties dans le bloc d'une sortie signée, part ordinaire sinon."""
+        """Quota d'une lecture : réserve des sorties dans le bloc d'une sortie, part ordinaire sinon."""
         self._limiter.acquire(category, symbol, for_exit=bool(self._exit_reads))
 
     def _call(

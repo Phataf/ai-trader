@@ -60,13 +60,30 @@ lève `ExitStoreError` si :
 
 - la queue est tronquée (le dernier numéro lu n'est pas la tête) ;
 - un numéro manque ou apparaît deux fois ;
-- le compte d'une ligne diffère du compte de son événement ;
-- un événement est illisible.
+- le compte d'une ligne diffère du compte de son événement, ou l'événement ne nomme aucun compte ;
+- un événement est illisible. S'il est d'un compte certain, le carnet de ce compte est refusé, et celui d'un autre
+  compte s'en passe.
 
 Le carnet vérifie aussi que les numéros relus se suivent depuis 1. Un journal refusé laisse la reconstruction en
 `REBUILDING`, avec un journal critique, `exit_journal_unreadable` : aucune réponse pour les entrées, qui restent
 refusées. **Aucune fermeture ne part non plus de Python** : les boucles lisent les sorties dues au carnet, et ne signent
 rien sans lui. Protègent alors le stop serveur, le propriétaire, et le gardien s'il est qualifié.
+
+## Une ligne arrivée trop tard
+
+Un programme figé, puis remplacé, peut écrire encore une ligne à son réveil. La base l'accepte. À la relecture, deux
+lignes ne changent donc rien au carnet :
+
+- une ligne sur une sortie **déjà finie**, quelle que soit sa nature ;
+- une fin dont la lecture n'est **pas plus récente que la réouverture** de la sortie : elle reste due, et deux lectures
+  neuves la finiront.
+
+Chacune se dit à chaque démarrage par une ligne critique, `exit_journal_line_ignored`, avec le compte, la position, le
+numéro de la ligne, sa nature et la raison. Rien n'est à corriger en base. **Vérifier qu'un seul programme tourne** :
+une telle ligne veut dire que deux programmes ont été vivants en même temps.
+
+Une ligne sur une sortie **jamais ouverte** reste un refus : un carnet incohérent ne se devine pas. Le carnet ne juge
+que les lignes des comptes attendus, mais les numéros se vérifient tous comptes ensemble.
 
 ## Verrou par compte
 

@@ -377,7 +377,7 @@ NO_PROTECTION = {
 def test_the_urgent_list_is_closed_and_known() -> None:
     assert set(KNOWN) >= URGENT and {"xm_connection.account_refused", "account_reads.account_changed"} <= URGENT
     assert NO_PROTECTION <= URGENT
-    assert len(URGENT) == 25  # une urgence de plus se montre au propriétaire
+    assert len(URGENT) == 26  # une urgence de plus se montre au propriétaire
 
 
 def test_a_late_close_has_its_own_reader_and_is_not_told_twice(log: Log) -> None:

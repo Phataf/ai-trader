@@ -10,6 +10,8 @@ Ce module décide seulement. L'annulation se signe, part et se prouve ailleurs (
 - **Un reste certain** : un ordre accepté dont tout le volume attend, ou un ordre exécuté en partie dont une partie
   attend. Tout autre état, ou un volume qui le contredit, est incertain : alerte, jamais d'annulation à l'aveugle, et la
   fin attend aussi. Ce n'est pas un échec : le gardien n'a aucune raison de fermer les positions pour cela.
+- **Une alerte finit quand sa cause a été relue sans elle**, pour chaque ordre qu'elle nomme : son état est redevenu
+  certain, ou son sort est prouvé. Une liste où il manque ne finit rien.
 - **Un ordre disparu reste dû** tant que son sort n'est pas prouvé : il a pu s'exécuter pendant son annulation. Suivis :
   tout ordre vu pendant un arrêt ou au passage juste avant, même d'un autre programme, et tout ordre qui porte une
   annulation signée. D'ici là, les entrées sont fermées et un arrêt demandé ne finit pas.
@@ -72,6 +74,12 @@ class RestingOrders:
         self._watched: dict[int, datetime] = {}  # leur sort n'est pas prouvé
         self._inherited: frozenset[int] = frozenset()  # suivis d'après la base seule, jamais vus par ce programme
         self._present: frozenset[int] = frozenset()
+        self._told: dict[str, set[int]] = {}  # alertes en cours, et les ordres que chacune nomme
+
+    @property
+    def unsure(self) -> bool:
+        """L'alerte « état incertain » est en cours."""
+        return _UNCERTAIN in self._told
 
     def decide(self, orders: Sequence[BrokerOrder], *, stopping: bool) -> None:
         """``orders`` : tous ceux que ce passage a pu lire. Un ordre qui manque à une liste incomplète compte comme
@@ -108,6 +116,8 @@ class RestingOrders:
     def over(self, ticket: int) -> bool:
         """Son sort est prouvé. ``True`` : ce programme l'a vu en attente ; sinon, il date d'un lancement d'avant."""
         self._watched.pop(ticket, None)
+        for event in tuple(self._told):
+            self._ended(event, {ticket})
         return ticket not in self._inherited
 
     def _assign(self, orders: Sequence[BrokerOrder], *, stopping: bool, emergency: bool) -> None:
@@ -125,6 +135,7 @@ class RestingOrders:
             for order in wanted
             if certain_rest(order) and (reason := reasons[order.ticket]) is not None
         }
+        self._ended(_UNCERTAIN, {order.ticket for order in orders if certain_rest(order)})
         self._tell(_UNCERTAIN, uncertain)
         self._tell(_FOREIGN, foreign)
 
@@ -136,10 +147,21 @@ class RestingOrders:
 
     def _tell(self, event: str, tickets: tuple[int, ...]) -> None:
         if not tickets:
-            if self._alerts.over(event):
-                _log.warning("resting_orders.cleared", account_ref=self._ref, ended=event)
-        elif self._alerts.due(event, tickets):
+            return
+        self._told.setdefault(event, set()).update(tickets)
+        if self._alerts.due(event, tickets):
             _log.critical(event, account_ref=self._ref, order_tickets=list(tickets))
+
+    def _ended(self, event: str, tickets: set[int]) -> None:
+        """Relus, ou prouvés : la cause n'est plus là pour ces ordres. L'alerte finit avec le dernier qu'elle nomme."""
+        told = self._told.get(event)
+        if told is None:
+            return
+        told -= tickets
+        if not told:
+            del self._told[event]
+            self._alerts.over(event)
+            _log.warning("resting_orders.cleared", account_ref=self._ref, ended=[event])
 
 
 __all__ = ["RestingOrders", "certain_rest"]
