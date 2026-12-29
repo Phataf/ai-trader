@@ -15,7 +15,9 @@ from structlog.testing import capture_logs
 from tests.factories import NOW
 from tests.integration.pg_command_journal_support import tamper
 from tests.integration.test_pg_damaged_close_line import DAMAGE, FIRST, LATER, OTHER, Desk, db, desk
+from tests.pg_support import PgTestDatabase
 from traderia.core.ids import uuid7
+from traderia.core.provenance import EnvironmentKind
 from traderia.storage.db.lost_closes import LostClose, PgLostCloses
 from traderia.storage.db.records import ContractStore, DamagedClose
 
@@ -95,15 +97,14 @@ def test_a_command_the_base_never_had_gives_nothing(desk: Desk) -> None:
     assert lost_closes(desk)(uuid7()) is None
 
 
-def test_an_audit_changed_too_is_never_believed(desk: Desk) -> None:
-    command = desk.damaged("texte coupé")
-    tamper(
-        desk.db,
-        AIMED_ELSEWHERE,
-        command,
-    )
-    with capture_logs() as logs:
-        assert lost_closes(desk)(command.command_id) is None
+def test_an_audit_changed_too_is_never_believed(pg_db: PgTestDatabase) -> None:
+    """Une base à lui : un audit abîmé le reste, et aucune fermeture des essais suivants ne pourrait s'y inscrire."""
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+        own = Desk(base)
+        command = own.damaged("texte coupé")
+        tamper(base, AIMED_ELSEWHERE, command)
+        with capture_logs() as logs:
+            assert lost_closes(own)(command.command_id) is None
     assert [line["event"] for line in logs] == ["lost_closes.audit_unusable"]
 
 
