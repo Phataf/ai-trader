@@ -413,6 +413,7 @@ URGENT: Final[frozenset[str]] = frozenset(
         "stop_exits.unexplained",
         "stop_exits.foreign_missing",
         "stop_exits.unjudged",
+        "damaged_close.position_held",
         "base_outage.limit_reached",
         "base_outage.stop_not_in_place",
         _BOOK_UNREADABLE,

@@ -5,9 +5,9 @@ conformité**, le registre, le carnet des sorties, la signature, la passerelle e
 base**, en mémoire avec ses refus, et les faits qui n'ont pas de source ici : le mandat, le calendrier, les coûts, le
 statut de la stratégie.
 
-La fermeture abîmée est partie sans issue connue, puis son texte ne correspond plus à son empreinte. La base refuse
-alors toute lecture qui la touche. Un texte qui n'est plus du JSON toucherait tout le compte : ce cas n'est pas joué
-ici.
+La fermeture abîmée est partie sans issue connue, puis son texte ne correspond plus à son empreinte. **La base la
+déclare alors abîmée**, comme ``ContractStore.position_closes`` et ``ContractStore.damaged_closes`` : elle ne dit plus
+quelle position elle visait. L'audit ne dit rien d'elle : son issue ne se retrouve pas.
 
 La durée se compte à l'horloge factice, un passage toutes les deux secondes. Résultat ``SIMULATED``, qui ne dit rien
 d'un compte XM.
@@ -29,13 +29,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from tests.control_path_support import MAGIC, OPENED, TERMINAL_STATES
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, MemoryRegister, measures
+from tests.damaged_close_support import SomeDamaged
 from tests.factories import intent
 from tests.fake_broker_support import FX
 from tests.simulation_support import SESSION, session_mandate
 from tests.unit.test_compliance_rules import POLICY, FakeBudget
 from tests.unit.test_risk_engine import FINGERPRINT
 from tests.unit.test_risk_rules import event, status
-from tests.unit.test_xm_assembly import ENOUGH, Sent, sent
+from tests.unit.test_xm_assembly import ENOUGH, Sent, of_the_session, sent
 from tests.unit.test_xm_connection import ACCOUNT
 from tests.unit.test_xm_entry_through_the_service import (
     JUDGED,
@@ -45,7 +46,6 @@ from tests.unit.test_xm_entry_through_the_service import (
     EntryWorld,
     entries,
 )
-from tests.unit.test_xm_recovery_fake_broker import SignedInBase
 from traderia.config.accounts import ExpectedAccounts
 from traderia.control import exit_issuance, issuance
 from traderia.control.compliance.assemble import IntentHistory
@@ -73,7 +73,6 @@ from traderia.core.contracts import (
     FinancialCycle,
     HoldingRules,
     LedgerEntry,
-    ManagementCommand,
     MandateLedgerState,
     ServerClockSample,
     Side,
@@ -102,7 +101,7 @@ from traderia.runtime.xm_assembly import EntryWay
 from traderia.runtime.xm_facts import XmFacts
 from traderia.runtime.xm_intents import Interruptions, XmIntents
 from traderia.runtime.xm_next_intent import EntryFacts
-from traderia.storage.db.records import RecordIntegrityError
+from traderia.storage.db.records import DamagedClose, RecordIntegrityError
 from traderia.storage.db.signed_entries import SignedEntryRecord
 
 __all__ = ["sent"]  # la même mesure des demandes parties que les autres essais de l'assemblage
@@ -115,24 +114,9 @@ COST = Decimal(10)  # par lot, déclaré
 HELD_FOR = 5  # passages où l'intention attend derrière la porte de la boucle
 SOON = timedelta(seconds=60)
 DAMAGE = "management_commands : contenu différent de son empreinte"
+DAMAGED = "GATE:fermeture signée abîmée en base"  # la porte de la boucle qui lui est propre
 SIMULATION = EnvironmentKind.SIMULATION
 ACCOUNTS = ServiceAccounts(ExpectedAccounts(refs=frozenset({SESSION}), templates=()))
-
-
-class SomeDamagedCloses(SignedInBase):
-    """Les fermetures signées. Une ligne abîmée fait échouer toute la lecture de sa position."""
-
-    def __init__(self, world: JudgedWorld) -> None:
-        super().__init__(world)
-        self.damaged: set[UUID] = set()
-
-    def position_closes(
-        self, account_ref: str, position_ticket: int, *, connection: Any
-    ) -> tuple[ManagementCommand, ...]:
-        found = super().position_closes(account_ref, position_ticket, connection=connection)
-        if any(one.command_id in self.damaged for one in found):
-            raise RecordIntegrityError(DAMAGE)
-        return found
 
 
 class JudgedWorld(EntryWorld):
@@ -141,8 +125,7 @@ class JudgedWorld(EntryWorld):
 
     def __init__(self, tmp_path: FsPath) -> None:
         super().__init__(tmp_path)
-        self.base_closes = SomeDamagedCloses(self)
-        self.signed = self.base_closes
+        self.base_closes = SomeDamaged(self.signed)
         self.mandate = session_mandate(
             issued_at=OPENED - timedelta(days=2),
             valid_from=OPENED - timedelta(days=1),
@@ -304,6 +287,11 @@ class JudgedService(EntryService):
         if command_id in self.judged_world.base_closes.damaged:
             raise RecordIntegrityError(DAMAGE)
         return super()._command(command_id)
+
+    def _damaged_closes(self, account_ref: str) -> tuple[DamagedClose, ...]:
+        of_the_session(account_ref)
+        self.judged_world.ask()
+        return self.judged_world.base_closes.damaged_closes(account_ref)
 
     def _build(self, way: EntryWay) -> XmIntents:
         self.entry_file = super()._build(way)
@@ -538,7 +526,7 @@ def test_beside_a_damaged_close_no_entry_leaves_and_another_close_does(
     assert world.held() == {lost} and world.moves[command_id].status is S.UNKNOWN
     assert timedelta(seconds=closed_in) < SOON
     # la boucle la retient d'abord, sans rien réclamer
-    assert state is not XmState.OPEN and "EXIT_DUE" in doubts
+    assert state is not XmState.OPEN and {"EXIT_DUE", DAMAGED} <= set(doubts)
     assert judged_by_the_loop == 0 and left_in_the_queue
     # le vrai juge, à lui seul, la refuse aussi
     [refused] = service.real.given
