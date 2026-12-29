@@ -19,6 +19,9 @@ fait tomber la session y commence une pause ; chaque prix manqué s'y compte. Un
 **Le quota.** La lecture se fait dans un bloc bref (``QuotaPatience.brief``), et elle seule : sans lui, la boucle
 dormirait jusqu'à une minute avant une fermeture. Deux blocs ne s'emboîtent pas.
 
+**Le prix qu'on vient de lire** (``just_read``) ne sert qu'aux faits d'une entrée : le même prix ne se demande qu'une
+fois par seconde, et l'attente retiendrait une fermeture. Une fermeture et un envoi lisent toujours (``last_tick``).
+
 Hypothèse H-XM-NO-PRICE-CODE (``docs/runbook/xm-facts.md``) : le code que rend XM quand un prix manque n'est pas connu.
 """
 
@@ -26,6 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import timedelta
 from typing import Protocol
 
 from pydantic import ValidationError
@@ -58,14 +62,18 @@ class GuardedPrices:
         self._source = source
         self._brief = brief
         self._pauses = PricePauses(account_ref=account_ref, monotonic=monotonic)
+        self._monotonic = monotonic
         self._hours: dict[str, int] = {}  # par symbole, l'heure brute du dernier prix lu
+        self._just: dict[str, tuple[float, BrokerTick]] = {}  # par symbole, l'instant d'avant la lecture et le prix
 
     @property
     def data_origin(self) -> DataOrigin:
         return self._source.data_origin
 
     def last_tick(self, symbol: str) -> BrokerTick:
+        self._just.pop(symbol, None)
         self._pauses.require_open(symbol)
+        began = self._monotonic()
         try:
             with self._brief():
                 tick = self._source.last_tick(symbol)
@@ -75,7 +83,19 @@ class GuardedPrices:
             raise
         require_usable(tick)
         self._hours[symbol] = tick.time_msc
+        self._just[symbol] = (began, tick)
         return tick
+
+    def just_read(self, symbol: str, within: timedelta) -> BrokerTick | None:
+        """Le dernier prix, s'il a été lu depuis moins de ``within``. N'interroge pas le terminal."""
+        if symbol not in self._just or self._pauses.paused(symbol):
+            return None
+        began, tick = self._just[symbol]
+        return tick if self._monotonic() - began < within.total_seconds() else None
+
+    def forget_prices(self) -> None:
+        """La session a été renouvelée : aucun prix lu avant ne se reprend."""
+        self._just.clear()
 
     @property
     def newest_msc(self) -> int | None:

@@ -422,4 +422,4 @@ def test_no_other_piece_of_the_service_asks_for_a_price() -> None:
         for node in ast.walk(ast.parse(piece.read_text(encoding="utf-8")))
         if isinstance(node, ast.Attribute) and node.attr == "last_tick"
     }
-    assert asking == {"xm_prices.py"}
+    assert asking == {"xm_prices.py", "xm_facts.py"}  # les faits d'une entrée passent par ``GuardedPrices``

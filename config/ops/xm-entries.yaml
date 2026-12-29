@@ -1,0 +1,16 @@
+# Entrées d'un compte XM : ce qui se lit avant de juger une intention, et combien de temps elle l'attend. Sans secret.
+# Lu par traderia.config.xm_entries. Valeurs de conception, calculées et provisoires : aucune n'est mesurée chez XM.
+# Aucune entrée ne part vers XM : ce fichier ne sert aujourd'hui qu'au faux courtier.
+
+# Âge maximal des caractéristiques d'un symbole et de la marge d'un lot, au jugement. Un fait plus vieux refuse. Le plus
+# petit des deux fixe le rythme de leur relecture. Les mêmes valeurs que la simulation.
+spec_max_age_seconds: 60
+margin_max_age_seconds: 30
+
+# Symboles lus pour une même entrée, au plus : le sien, ceux des positions et ceux des ordres en attente.
+most_symbols: 5
+
+# Une intention reste dans la file tant que ses faits se lisent. Cette attente finit après ce délai, ou quand il lui
+# reste moins que cette validité. L'intention est alors refusée, sans aucun fait.
+longest_wait_seconds: 40
+validity_left_seconds: 10

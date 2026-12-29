@@ -295,6 +295,32 @@ avant la signature :
 Le mode du compte de recette n'est pas encore lu. Que XM applique bien cet écart se vérifie en démo
 (`H-XM-EXECUTION-MODE`).
 
+**Les faits d'une entrée se lisent avant de prendre l'intention.** Une intention prise dans la file a toujours une issue
+écrite : la prendre sans ses faits la perdrait. Le service regarde donc l'intention de tête et la laisse en place
+pendant qu'il lit, un symbole par passage : le sien, puis ceux des positions et des ordres en attente. Il la prend quand
+tout est lu, et la juge dans la même étape.
+
+- **Sans rien lire**, il prend et refuse, sous sa vraie cause, une intention échue, d'un autre compte, qui n'est pas au
+  marché, dont le prix est en pause, ou retenue par une intention d'avant le démarrage.
+- **L'attente a une fin** : 40 secondes, ou moins de 10 secondes de validité restante. Le temps passé entrées fermées ne
+  compte pas dans les 40 secondes. L'intention est alors refusée, et le journal dit combien de temps elle a attendu, et
+  pourquoi. Une lecture ratée n'est pas une attente : elle refuse au passage suivant.
+- **Une base ou un terminal perdus pendant ces lectures** laissent l'intention dans la file.
+- **Tant qu'une fermeture reste due**, aucune intention n'est regardée. Exécutée, elle le reste jusqu'à la lecture qui
+  prouve l'absence de la position, donc au moins jusqu'au passage suivant.
+- **Des faits lus pour une intention ne servent jamais à une autre** : la première a pu ouvrir une position.
+- Les caractéristiques d'un symbole valent 60 secondes et la marge d'un lot 30 secondes, comme dans la simulation ; au
+  plus 5 symboles par entrée. **L'envoi relit** le prix, les caractéristiques et le mode d'exécution.
+
+Ces valeurs sont dans `config/ops/xm-entries.yaml`. Elles sont calculées, pas mesurées. Trois limites en viennent :
+
+- si le levier du compte baisse, la marge jugée reste trop basse pendant 30 secondes au plus ; le courtier, lui,
+  applique la vraie au moment de l'ordre ;
+- de plusieurs intentions publiées ensemble, une à quatre se jugent par minute, selon le nombre de symboles ; les
+  dernières finissent refusées ;
+- la file des intentions est aujourd'hui commune à tous les comptes. Une file par compte reste exigée avant que deux
+  comptes servent ensemble (§ 11) : sinon, chacun prendrait et refuserait les intentions de l'autre.
+
 **Les sorties** ne sont jamais retardées tant que la base répond. Seuls ces cas retiennent une sortie :
 
 | Cause | Ce qui protège |

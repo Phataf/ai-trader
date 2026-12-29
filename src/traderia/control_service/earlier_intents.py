@@ -4,6 +4,9 @@ Un service coupé entre un refus et sa trace n'a rien laissé en base : seule l'
 jugement a lieu normalement. S'il accepte alors qu'une autre intention d'avant le démarrage reste sans issue,
 l'ouverture est retenue sous ``EARLIER_INTENT_UNPROVEN`` : un fait indispensable manque. Un refus reste un refus.
 
+``holds`` dit la même chose **avant** le jugement, sans rien écrire : le service XM ne lit pas les faits du courtier
+pour une intention qui serait retenue de toute façon. Le contrôle après le jugement reste.
+
 L'intention jugée ne se compte pas elle-même : la dernière qui reste est donc jugée, et le compte ne se bloque pas. Une
 fois la liste vide, elle n'est plus relue.
 """
@@ -33,13 +36,24 @@ class EarlierIntents:
         judged = self._judge(intent)
         if self._cleared or not isinstance(judged, Judged) or not _accepted(judged):
             return judged
-        waiting = self._waiting()
+        waiting = self._others(intent.intent_id)
         if waiting is None:
             return _held(intent, NotJudgedCode.READ_FAILED, ReadPiece.EARLIER_OUTCOMES)
-        self._cleared = not waiting
-        if waiting - {intent.intent_id}:
+        if waiting:
             return _held(intent, NotJudgedCode.EARLIER_INTENT_UNPROVEN, None)
         return judged
+
+    def holds(self, intent_id: UUID) -> bool:
+        """Une **autre** intention d'avant le démarrage est encore sans issue. Illisible : ``False`` ; ``judge`` le
+        dira."""
+        return not self._cleared and bool(self._others(intent_id))
+
+    def _others(self, intent_id: UUID) -> frozenset[UUID] | None:
+        waiting = self._waiting()
+        if waiting is None:
+            return None
+        self._cleared = not waiting
+        return waiting - {intent_id}
 
 
 def _held(intent: TradeIntent, code: NotJudgedCode, cause: ReadPiece | None) -> NotJudged:
