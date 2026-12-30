@@ -1,10 +1,44 @@
 # Prochaines étapes
 
-**Mis à jour le 2026-12-23 au soir** (`main` = `7614e82`). À lire après `docs/PROGRESS.md`. La version du
+**Mis à jour le 2026-12-25** (`main` = `eafa1b3`). À lire après `docs/PROGRESS.md`. La version du
 2026-12-08 (procédure de première lecture du compte A, actions S2 et clé `owner-2026`) reste dans l'historique git ; la
 procédure du compte A est remplacée par `docs/runbook/observation-compte-a-checklist.md` (sur `main` depuis la PR n°57).
 
-## Mise à jour du 2026-12-23 au soir (`main` = `7614e82`) — prime sur les sections suivantes
+## Mise à jour du 2026-12-25 (`main` = `eafa1b3`) — prime sur les sections suivantes
+
+Aucune date n'est une heure d'attente : une tâche dont les prérequis sont réunis commence.
+
+### Ordre des fusions
+
+Une à la fois, par le propriétaire, à jour sur `main`, avec les contrôles requis verts. Une PR bloquée passe après la
+suivante prête. Aucune fusion pendant une séance.
+
+1. n°231, ADR 0036 renforcé et sa migration **0021**. DEV-SIM ne passe en 0021 que sur un accord distinct.
+2. n°209, plan de phase signé ; n°207, garde du dernier compte.
+3. Ensuite : n°234, 235, 236, 237, 238 (service XM), 239 (image PostgreSQL de la CI) et 240 (essai), puis le numéro
+   d'ordre des positions.
+
+La n°232 (file de fusion) reste en brouillon et inactive.
+
+### Avant le premier ordre en démo XM
+
+La liste du 23/12, dans `docs/PROGRESS.md`, reste entière. S'y ajoutent :
+
+- la trace d'une fermeture par stop, avec sa cause et son heure ;
+- l'alerte d'une fermeture due qui attend depuis plus de 60 secondes, et celle de fermetures refusées, reçues par un
+  canal qui marche ;
+- le cas du marché fermé, et une limite au temps de retenue du bail d'envoi ;
+- la réservation du terminal par le service XM ;
+- un essai PostgreSQL de l'admission en démo, et l'essai d'origine de l'agent.
+- la mesure en démo de `H-XM-ORDER-REMAINDER`, sur un ordre refusé et un ordre annulé (`docs/runbook/xm-facts.md`).
+
+### Points d'arrêt (25/12)
+
+- Aucune séance, aucun import et aucune lecture sans la confirmation du jour.
+- Aucune migration de DEV-SIM ni de la base du propriétaire sans accord distinct.
+- Aucun ordre, aucun `order_check`, aucun accès au coffre, aucun gardien chargé, aucune fusion par une session.
+
+## Mise à jour du 2026-12-23 au soir (`main` = `7614e82`)
 
 Heures UTC. Ce sont des échéances maximales, jamais des heures d'attente.
 
