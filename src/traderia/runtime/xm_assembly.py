@@ -36,7 +36,7 @@ from traderia.control.exit_book import ExitDutyStore
 from traderia.control.exit_issuance import CitingIssuer, ExitIssuer
 from traderia.control.exits import CommandReading, ReadCommand
 from traderia.control.keys import HmacKeyRing
-from traderia.control.kill_switch import KillSwitch
+from traderia.control.kill_switch import KillSwitch, TextsNotKept
 from traderia.control.position_identity import PositionNumbers
 from traderia.control.position_origin import SignedEntry
 from traderia.control.proof_schedule import ProofSchedule
@@ -684,13 +684,15 @@ class _Assembly:
         return due or self.awaited.weekend_ahead()
 
     def _lock_everything(self) -> tuple[str, ...]:
-        """La règle des longues coupures : l'arrêt « tout fermer » de ce compte. Ne se répète pas."""
-        return self.kill_switch.trigger(
+        """La règle des longues coupures : l'arrêt « tout fermer » de ce compte. Ne se répète pas. Des textes non gardés
+        ne comptent pas : l'arrêt est posé, et le propriétaire n'a rien à fermer."""
+        missing = self.kill_switch.trigger(
             origin=KillSwitchOrigin.CONNECTOR,
             cause=_BASE_LOST_TOO_LONG,
             level=KillSwitchLevel.CLOSE_ALL_AND_LOCK,
             account_refs=(self.ref,),
         )
+        return tuple(one for one in missing if not isinstance(one, TextsNotKept))
 
     # --- réponses attendues
 

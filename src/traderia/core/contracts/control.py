@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Final, Literal
+from typing import Annotated, ClassVar, Final, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -87,7 +87,12 @@ class Mandate(ContractModel):
     des versions (jalon 1.1) refuse une version inférieure ou égale à la dernière acceptée, et une même version au
     contenu différent. Tout changement qui n'est pas un pur resserrement (``mandate_change_is_tightening``) ne
     s'applique que 24 heures après l'enregistrement du document par le VPS.
+
+    Version 2 (ADR 0051) : les règles du gardien portent ``qualified_ea_version``. Une enveloppe signée avant ce
+    changement n'est plus enregistrée ; un registre déjà écrit se relit.
     """
+
+    CONTRACT_VERSION: ClassVar[int] = 2
 
     mandate_id: Slug
     version: Annotated[int, Field(ge=1)]

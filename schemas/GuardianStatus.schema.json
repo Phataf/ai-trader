@@ -27,6 +27,41 @@
       "title": "GuardianEvent",
       "type": "object"
     },
+    "GuardianTradeFlags": {
+      "additionalProperties": false,
+      "description": "Les cinq indicateurs dont ``GuardianStatus.can_close`` est le ET, pour le diagnostic. Aucune donnée de compte.",
+      "properties": {
+        "account_trade_allowed": {
+          "title": "Account Trade Allowed",
+          "type": "boolean"
+        },
+        "account_trade_expert": {
+          "title": "Account Trade Expert",
+          "type": "boolean"
+        },
+        "mql_trade_allowed": {
+          "title": "Mql Trade Allowed",
+          "type": "boolean"
+        },
+        "terminal_connected": {
+          "title": "Terminal Connected",
+          "type": "boolean"
+        },
+        "terminal_trade_allowed": {
+          "title": "Terminal Trade Allowed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "terminal_connected",
+        "terminal_trade_allowed",
+        "mql_trade_allowed",
+        "account_trade_allowed",
+        "account_trade_expert"
+      ],
+      "title": "GuardianTradeFlags",
+      "type": "object"
+    },
     "KillSwitchLevel": {
       "enum": [
         "NONE",
@@ -49,6 +84,10 @@
         }
       ],
       "title": "Balance"
+    },
+    "can_close": {
+      "title": "Can Close",
+      "type": "boolean"
     },
     "config_sha256": {
       "anyOf": [
@@ -86,6 +125,11 @@
       },
       "title": "Events",
       "type": "array"
+    },
+    "guardian_magic": {
+      "minimum": 1,
+      "title": "Guardian Magic",
+      "type": "integer"
     },
     "heartbeat_age_seconds": {
       "minimum": 0,
@@ -126,10 +170,13 @@
       "type": "integer"
     },
     "protocol": {
-      "const": 1,
-      "default": 1,
+      "const": 2,
+      "default": 2,
       "title": "Protocol",
       "type": "integer"
+    },
+    "trade_flags": {
+      "$ref": "#/$defs/GuardianTradeFlags"
     },
     "written_at_server": {
       "maxLength": 32,
@@ -146,7 +193,10 @@
     "lock_state",
     "heartbeat_age_seconds",
     "positions_open",
-    "positions_without_stop"
+    "positions_without_stop",
+    "can_close",
+    "trade_flags",
+    "guardian_magic"
   ],
   "title": "GuardianStatus",
   "type": "object"

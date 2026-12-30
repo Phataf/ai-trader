@@ -25,7 +25,7 @@ from traderia.control_service.xm_pulse import Locks, Signs
 from traderia.control_service.xm_start import GiveBack, StartStep, Taking, give_back, take_in_order
 from traderia.core.ports import Clock
 from traderia.mt5.guardian_bridge import HeartbeatWriter
-from traderia.mt5.guardian_loop import GuardianLoop
+from traderia.mt5.guardian_loop import named_guardian_loop
 from traderia.observability.logging import get_logger
 
 from .xm_assembly import AssembledXm
@@ -88,7 +88,7 @@ def machine(
     clock: Clock,
 ) -> Machine:
     pulse = assembled.pulse
-    signs = GuardianLoop(
+    signs = named_guardian_loop(  # sans le nom du verrou, aucun arrêt levé ne le serait chez le gardien (ADR 0051)
         switch=kill_switch, writers={account_ref: writer}, connector_state=pulse.connector_state, clock=clock
     )
     return Machine(loop=assembled.loop, pulse=pulse, signs=signs, locks=kill_switch, alerts=alerts)

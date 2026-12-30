@@ -155,8 +155,9 @@ def test_envelope_refuses_unknown_key_wrong_type_and_obsolete_version() -> None:
         open_envelope(env, Mandate, {"other-key": OWNER_KEY.public_key()})
     with pytest.raises(SignatureError, match="type"):
         open_envelope(env, QualificationCertificate, KEYS)
-    with pytest.raises(SignatureError, match="version"):
-        open_envelope(env.model_copy(update={"doc_version": 2}), Mandate, KEYS)
+    for version in (1, 3):  # le mandat courant est en version 2 (ADR 0051) : une plus ancienne, une inconnue
+        with pytest.raises(SignatureError, match="version"):
+            open_envelope(env.model_copy(update={"doc_version": version}), Mandate, KEYS)
     forged = seal(mandate(), OTHER_KEY, "owner-2026", NOW)
     with pytest.raises(SignatureError, match="invalide"):
         open_envelope(forged, Mandate, KEYS)

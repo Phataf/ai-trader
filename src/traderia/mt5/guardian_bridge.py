@@ -12,9 +12,12 @@ section « Gardien MQL5 »).
   ``release_lock`` le retire ou l'abaisse, au vu d'un document de réarmement signé du propriétaire, dont il vérifie
   lui-même la signature (ADR 0008) ; les dates et l'usage unique sont contrôlés avant par l'arrêt d'urgence
   (``traderia.control.kill_switch``), qui appelle cette fonction.
-- Évaluation du gardien : au moindre doute (état absent, illisible, d'un autre compte, silencieux, venu du futur,
-  configuration absente ou différente de celle du mandat en vigueur, verrou actif), toute nouvelle prise de risque est
-  bloquée. Les sorties ne passent jamais par ici et restent permises.
+- Évaluation du gardien : au moindre doute (état absent, illisible, d'un ancien protocole, d'un autre compte,
+  silencieux, venu du futur, configuration absente ou différente de celle du mandat en vigueur, verrou actif, gardien
+  incapable de fermer, numéro magique ou version autres que ceux attendus, position sans stop, battement vu périmé),
+  toute nouvelle prise de risque est bloquée. Les sorties ne passent jamais par ici et restent permises.
+- Protocole 2 (ADR 0051) : le battement nomme le verrou reconnu (``named_lock``), par les deux textes du fichier, tels
+  qu'écrits, jamais réécrits.
 - Les messages ne portent ni numéro de compte ni serveur, donc jamais le nom d'un fichier, qui contient le numéro : ils
   nomment sa nature (verrou, état, configuration, battement).
 """
@@ -22,25 +25,29 @@ section « Gardien MQL5 »).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import re
 import sys
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, Protocol
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 
 from traderia.core.contracts import (
     GuardianConfig,
+    GuardianRules,
     GuardianStatus,
     Heartbeat,
     LockFile,
+    LockSeen,
     Mandate,
     RearmDocument,
     SignedEnvelope,
@@ -153,7 +160,17 @@ def _read[M: ContractModel](path: Path, model: type[M]) -> M | None:
     try:
         return model.model_validate_json(raw)
     except ValidationError as error:
+        if _protocol_of(raw) == 1 and model is not LockFile:
+            raise GuardianFileError(f"{_label(path)} d'un ancien protocole (1) : protocole 2 attendu") from error
         raise GuardianFileError(f"{_label(path)} illisible : {error.error_count()} erreur(s) de contrat") from error
+
+
+def _protocol_of(raw: bytes) -> object:
+    try:
+        document = json.loads(raw)
+    except ValueError:
+        return None
+    return document.get("protocol") if isinstance(document, dict) else None
 
 
 def _same_account(files: GuardianFiles, login: int, what: str) -> None:
@@ -190,17 +207,78 @@ class HeartbeatWriter:
     clock: Clock
     _seq: int = field(default=0, init=False)
 
-    def beat(self, state: ConnectorState, kill_level: KillSwitchLevel) -> Heartbeat:
+    def beat(self, state: ConnectorState, kill_level: KillSwitchLevel, lock_seen: LockSeen | None = None) -> Heartbeat:
+        """Écrit le battement. ``lock_seen`` : le verrou reconnu (``named_lock``) ; nul, aucun verrou n'est reconnu."""
         heartbeat = Heartbeat(
             login=self.files.login,
             seq=self._seq,
             written_at_utc=self.clock.now(),
             connector_state=state,
             kill_level=kill_level,
+            lock_seen=lock_seen,
         )
         _write_atomic(self.files.heartbeat_path, _encode(heartbeat))
         self._seq += 1
         return heartbeat
+
+
+# La forme que le gardien lit (``ParseUtc``) : un autre texte ferait rejeter tout le battement, qui vieillirait. Seul
+# endroit où elle est écrite.
+_LOCK_INSTANT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z")
+
+
+def named_lock(files: GuardianFiles, journal: Iterable[tuple[str, str]]) -> LockSeen | None:
+    """Le verrou en place dans le fichier, s'il est aussi connu du journal : ses deux textes, tels que sur le disque.
+
+    ``journal`` : les couples (origine, ``since_utc``) que le journal de l'arrêt d'urgence a gardés **tels que lus**.
+    Les textes se comparent au caractère près, jamais comme des instants : un même instant écrit autrement, un ancien
+    enregistrement sans couple brut, un fichier absent, illisible, d'un autre compte ou d'un autre protocole ne nomment
+    aucun verrou, pas plus qu'un instant de forme autre que celle que lit le gardien. Le texte rendu est celui du
+    disque, jamais un texte recalculé ; nul reste le sens sûr."""
+    try:
+        raw = files.lock_path.read_bytes()
+        LockFile.model_validate_json(raw)
+        document = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    if document.get("login") != files.login:
+        return None
+    pair = (document.get("origin"), document.get("since_utc"))
+    if not isinstance(pair[1], str) or _LOCK_INSTANT.fullmatch(pair[1]) is None or pair not in set(journal):
+        return None
+    try:
+        return LockSeen(origin=pair[0], since_utc=pair[1])
+    except ValidationError:
+        return None
+
+
+class LockStamp(Protocol):
+    """Trace qu'un arrêt garde d'un verrou adopté : ses deux textes tels que lus, et l'ordre d'arrêt qui l'a adopté."""
+
+    @property
+    def origin_text(self) -> str: ...
+
+    @property
+    def since_text(self) -> str: ...
+
+    @property
+    def command_id(self) -> object: ...
+
+
+def lock_namer(
+    files: Mapping[str, GuardianFiles], stamps: Callable[[str], Iterable[LockStamp]]
+) -> Callable[[str], LockSeen | None]:
+    """Fournisseur ``lock_seen`` de la boucle du gardien. ``stamps`` lit le journal durable de l'arrêt d'urgence à
+    chaque appel. Un couple porté par deux ordres d'arrêt différents est ambigu : il n'est pas nommé, le gardien garde
+    son verrou (sens sûr)."""
+
+    def named(account_ref: str) -> LockSeen | None:
+        commands: dict[tuple[str, str], set[object]] = {}
+        for stamp in stamps(account_ref):
+            commands.setdefault((stamp.origin_text, stamp.since_text), set()).add(stamp.command_id)
+        return named_lock(files[account_ref], [pair for pair, ids in commands.items() if len(ids) == 1])
+
+    return named
 
 
 def _require_folder(files: GuardianFiles) -> None:
@@ -218,6 +296,51 @@ def read_lock(files: GuardianFiles) -> LockFile | None:
     if lock.level is KillSwitchLevel.NONE:
         raise GuardianFileError("verrou illisible : le niveau NONE n'existe pas dans ce fichier")
     return lock
+
+
+# Borne des deux textes d'un verrou gardés par le journal : celle du battement (``LockSeen``, 40 caractères chacun), pas
+# une configuration. Un texte plus long ou hors ASCII imprimable n'est pas gardé : le verrou ne sera jamais reconnu.
+LOCK_TEXT_MAX: Final = 40
+
+
+@dataclass(frozen=True, slots=True)
+class LockTexts:
+    """L'origine et l'instant du verrou, tels qu'écrits dans le fichier : octet pour octet, jamais reformatés."""
+
+    origin_text: str
+    since_text: str
+
+
+def _kept(text: str) -> bool:
+    return 0 < len(text) <= LOCK_TEXT_MAX and all(" " <= character <= "~" for character in text)
+
+
+def _lock_texts(files: GuardianFiles, lock: LockFile) -> LockTexts | None:
+    """Les textes du fichier, seulement s'il porte encore le verrou déjà validé : sinon aucun, jamais un autre."""
+    try:
+        raw = files.lock_path.read_bytes()
+        again = LockFile.model_validate_json(raw)
+        document = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    if again != lock:
+        return None
+    origin, since = document.get("origin"), document.get("since_utc")
+    if not (isinstance(origin, str) and isinstance(since, str) and _kept(origin) and _kept(since)):
+        return None
+    return LockTexts(origin_text=origin, since_text=since)
+
+
+def read_lock_texts(files: GuardianFiles) -> tuple[LockFile, LockTexts | None] | None:
+    """``read_lock`` et, avec lui, les deux textes du fichier pour le journal de l'arrêt d'urgence.
+
+    Les refus sont ceux de ``read_lock``. Les textes valent ``None`` quand ils ne sont pas sûrs : plus de 40 caractères,
+    hors ASCII imprimable, ou fichier changé entre les deux lectures. Le verrou est alors rendu seul et ne sera jamais
+    reconnu : le sens sûr. Aucun fichier n'est écrit."""
+    lock = read_lock(files)
+    if lock is None:
+        return None
+    return lock, _lock_texts(files, lock)
 
 
 def write_lock(files: GuardianFiles, lock: LockFile) -> None:
@@ -430,9 +553,15 @@ def assess_guardian(
     *,
     expected_config_sha256: str,
     now: datetime,
+    expected_magic: int,
+    managed_magics: frozenset[int],
+    rules: GuardianRules,
     max_age: timedelta = STATUS_MAX_AGE,
 ) -> GuardianAssessment:
-    """Le gardien applique-t-il, en ce moment, la configuration du mandat en vigueur ? Échec fermé."""
+    """Le gardien applique-t-il la configuration du mandat en vigueur, peut-il fermer, et est-ce bien lui ? Échec fermé.
+
+    ``expected_magic`` est celui du connecteur ; ``managed_magics``, ceux des stratégies ; ``rules``, les règles du
+    mandat en vigueur (version qualifiée, limite d'âge du battement)."""
     if now.tzinfo is None or now.utcoffset() != timedelta(0):
         raise GuardianFileError("instant UTC à fuseau explicite attendu")
     try:
@@ -456,4 +585,27 @@ def assess_guardian(
         problems.append("configuration appliquée différente de celle du mandat en vigueur")
     if status.lock_state is not KillSwitchLevel.NONE:
         problems.append(f"verrou actif côté gardien : {status.lock_state.value}")
+    problems += _protocol_two_problems(status, expected_magic, managed_magics, rules)
     return GuardianAssessment(not problems, tuple(problems), status)
+
+
+def _protocol_two_problems(
+    status: GuardianStatus, expected_magic: int, managed_magics: frozenset[int], rules: GuardianRules
+) -> list[str]:
+    """Les refus du protocole 2 (ADR 0051), sans aucune donnée de compte."""
+    problems: list[str] = []
+    if not status.can_close:
+        problems.append(f"le gardien ne peut pas fermer : {', '.join(status.trade_flags.missing())}")
+    if status.guardian_magic in managed_magics:
+        problems.append("numéro magique du gardien confondu avec celui d'une stratégie")
+    elif status.guardian_magic != expected_magic:
+        problems.append("numéro magique publié par le gardien différent de celui du connecteur")
+    if rules.qualified_ea_version is None:
+        problems.append("aucune version du gardien qualifiée par le mandat en vigueur")
+    elif status.ea_version != rules.qualified_ea_version:
+        problems.append("version du gardien différente de la version qualifiée par le mandat")
+    if status.positions_without_stop > 0:
+        problems.append("position sans stop vue par le gardien")
+    if status.heartbeat_age_seconds > rules.heartbeat_stale_seconds:
+        problems.append("battement du connecteur vu périmé par le gardien")
+    return problems

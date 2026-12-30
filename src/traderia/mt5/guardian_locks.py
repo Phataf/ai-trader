@@ -14,7 +14,7 @@ from traderia.mt5.guardian_bridge import (
     GuardianFileError,
     GuardianFiles,
     forget_set_aside,
-    read_lock,
+    read_lock_texts,
     read_set_aside,
     release_lock,
     write_lock,
@@ -49,10 +49,13 @@ class GuardianLocks:
 
     def read(self, account_ref: str) -> Lock | None:
         with _errors():
-            lock = read_lock(self._files[account_ref])
-        if lock is None:
+            found = read_lock_texts(self._files[account_ref])
+        if found is None:
             return None
-        return Lock(lock.level, lock.since_utc, lock.origin, lock.reason)
+        lock, texts = found
+        # les textes du disque, pour le journal de l'arrêt d'urgence : sans eux le verrou n'est jamais nommé (ADR 0051)
+        raw = None if texts is None else (texts.origin_text, texts.since_text)
+        return Lock(lock.level, lock.since_utc, lock.origin, lock.reason, texts=raw)
 
     def engage(self, account_ref: str, lock: Lock) -> None:
         with _errors():

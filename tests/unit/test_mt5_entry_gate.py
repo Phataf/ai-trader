@@ -17,7 +17,7 @@ import pytest
 
 from tests.fake_broker_support import COMMENT, FX, LOGIN, START, START_SERVER_S
 from tests.mt5_support import AuditTrail
-from traderia.core.contracts import GuardianStatus
+from traderia.core.contracts import GuardianRules, GuardianStatus, GuardianTradeFlags
 from traderia.core.contracts.enums import KillSwitchLevel
 from traderia.core.ids import uuid7
 from traderia.core.ports import FixedClock
@@ -37,6 +37,7 @@ class Bench:
         self.files = GuardianFiles(tmp_path, LOGIN)
         self.book = OutstandingBook(AuditTrail())
         self.expected: str | None = SHA
+        self.rules = GuardianRules(qualified_ea_version="0.1.1")
         self.magic: int | None = 999
         self.guardian()
 
@@ -46,6 +47,15 @@ class Bench:
             login=LOGIN,
             written_at_server="2027.01.04 10:00:00",
             ea_version="0.1.1",
+            can_close=True,
+            trade_flags=GuardianTradeFlags(
+                terminal_connected=True,
+                terminal_trade_allowed=True,
+                mql_trade_allowed=True,
+                account_trade_allowed=True,
+                account_trade_expert=True,
+            ),
+            guardian_magic=999,
             balance=Decimal(100),
             equity=Decimal(100),
             lock_state=KillSwitchLevel.NONE,
@@ -63,6 +73,7 @@ class Bench:
             account_ref=A,
             files=self.files,
             expected_config_sha256=lambda: self.expected,
+            expected_rules=lambda: self.rules,
             guardian_magic=self.magic,
             managed_magics=frozenset({101, 102}),
             outstanding=self.book,

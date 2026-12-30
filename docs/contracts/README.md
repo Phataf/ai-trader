@@ -140,18 +140,32 @@ des terminaux (`FILE_COMMON`).
 
 | Fichier | Écrit par | Lu par | Fréquence | Contrat |
 | --- | --- | --- | --- | --- |
-| `traderia_<login>_heartbeat.json` | Connecteur | Gardien | 5 s | `Heartbeat` |
-| `traderia_<login>_lock.json` | Connecteur ou gardien | Gardien, connecteur | À l'arrêt d'urgence | `LockFile` |
-| `traderia_<login>_guardian.json` | Gardien | Connecteur | 1 s | `GuardianStatus` |
-| `traderia_<login>_config.json` | Connecteur | Gardien | Au chargement d'un mandat | `GuardianConfig` (règles du mandat signé, empreinte de l'enveloppe) |
+| `traderia_<login>_heartbeat.json` | Connecteur | Gardien | 5 s | `Heartbeat` (protocole 2) |
+| `traderia_<login>_lock.json` | Connecteur ou gardien | Gardien, connecteur | À l'arrêt d'urgence | `LockFile` (protocole 1) |
+| `traderia_<login>_guardian.json` | Gardien | Connecteur | 1 s | `GuardianStatus` (protocole 2) |
+| `traderia_<login>_config.json` | Connecteur | Gardien | Au chargement d'un mandat | `GuardianConfig` (protocole 2 : règles du mandat signé, empreinte de l'enveloppe) |
 | `traderia_calendar_<AAAAMMJJ>.json` | Gardien | Connecteur | Quotidien et sur changement | liste de `CalendarEvent` |
 
 Battement de cœur plus vieux que `heartbeat_stale_seconds` (60 s par défaut) : le gardien signale `HEARTBEAT_STALE` ;
-le comportement (signalement seul ou fermeture) est fixé par le mandat (`GuardianRules`). Verrou
+le comportement (signalement seul ou fermeture) est fixé par le mandat (`GuardianRules`). Une fermeture suit le silence
+compté pendant que le gardien tourne, pas l'âge écrit (`mql5/README.md`, « Programme silencieux »). Verrou
 `CLOSE_ALL_AND_LOCK` : le gardien ferme toutes les positions et toute nouvelle position tant que le verrou existe.
 
 Le gardien publie l'empreinte de la configuration appliquée (`GuardianStatus.config_sha256`) ; le connecteur la
 compare au mandat en vigueur et bloque toute nouvelle prise de risque en cas d'écart (ADR 0027).
+
+**Protocole 2 (ADR 0051).** `GuardianStatus` publie en plus `can_close` (vrai seulement si les cinq drapeaux de
+`trade_flags` le sont : terminal connecté, trading autorisé au terminal, par le programme, sur le compte, pour les
+experts) et `guardian_magic` (le numéro avec lequel il ferme). `Heartbeat.lock_seen` nomme le verrou que le connecteur
+a reconnu : l'origine et `since_utc`, **tels qu'écrits dans le fichier**, jamais réécrits ; nul si aucun verrou en
+place n'est connu du journal de l'arrêt d'urgence. `GuardianRules.qualified_ea_version` est la version du gardien
+qualifiée par le propriétaire : le mandat passe en version 2 et une enveloppe signée avant ce changement n'est plus
+enregistrée (un registre déjà écrit se relit, et la signature d'une archive se vérifie toujours). Le connecteur refuse
+toute nouvelle entrée quand le gardien ne peut pas fermer, publie un autre numéro magique que celui du connecteur ou
+un numéro de stratégie, tourne sous une autre version que la version qualifiée (ou sans version qualifiée), a vu une
+position sans stop, ou voit un battement plus vieux que `heartbeat_stale_seconds`. Les sorties ne passent jamais par ce
+contrôle. Un état d'un ancien protocole est refusé. Hors du mode de couverture, le gardien n'envoie rien et n'écrit plus son
+état : toute entrée est refusée au bout de 10 s. Limite : le numéro magique est déclaré par le gardien lui-même.
 
 **Voie d'exception du gardien** : il ferme des positions, annule des ordres en attente ou pose un verrou sans passer
 par `ManagementCommand`, pour agir sans Python ni PostgreSQL. Il n'ouvre jamais de position, n'élargit jamais un stop

@@ -110,7 +110,16 @@ from .financial import (
     PositioningReport,
     SentimentReading,
 )
-from .guardian import GuardianConfig, GuardianEvent, GuardianRules, GuardianStatus, Heartbeat, LockFile
+from .guardian import (
+    GuardianConfig,
+    GuardianEvent,
+    GuardianRules,
+    GuardianStatus,
+    GuardianTradeFlags,
+    Heartbeat,
+    LockFile,
+    LockSeen,
+)
 from .intelligence import FactSubject, IntelligenceFact, IntelligenceSnapshot, KnowledgeRef
 from .journal import DealRecord, TradeRecord
 from .lab import (
@@ -258,6 +267,8 @@ FROZEN_V1: tuple[type[ContractModel], ...] = (
     GuardianRules,
     GuardianConfig,
     GuardianEvent,
+    GuardianTradeFlags,
+    LockSeen,
     GuardianStatus,
     AuditEvent,
     Alert,
@@ -394,6 +405,7 @@ __all__ = [
     "GuardianEvent",
     "GuardianRules",
     "GuardianStatus",
+    "GuardianTradeFlags",
     "Heartbeat",
     "HoldingRules",
     "IntelligenceFact",
@@ -408,6 +420,7 @@ __all__ = [
     "LedgerEntryKind",
     "LicenceRights",
     "LockFile",
+    "LockSeen",
     "LossBudget",
     "MacroObservation",
     "ManagementAction",

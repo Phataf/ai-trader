@@ -35,6 +35,10 @@ from traderia.core.contracts import (
     DealRecord,
     ExecutionReport,
     ExperimentSpec,
+    GuardianConfig,
+    GuardianRules,
+    GuardianStatus,
+    Heartbeat,
     LedgerEntry,
     Mandate,
     RateLimitPolicy,
@@ -63,6 +67,10 @@ pytestmark = pytest.mark.contract
 V2_CONTRACTS: tuple[type[ContractModel], ...] = (
     TradeIntent,
     ExecutionReport,
+    GuardianConfig,
+    GuardianRules,
+    GuardianStatus,
+    Heartbeat,
     AccountSnapshot,
     DealRecord,
     TradeRecord,
@@ -73,7 +81,18 @@ V2_CONTRACTS: tuple[type[ContractModel], ...] = (
 # Version 2 pour une autre raison que l'ADR 0034 : ADR 0040 et amendement de l'ADR 0024, approuvés le 2026-12-14 ;
 # ADR 0047 (accord du propriétaire du 2026-12-18) : ExperimentSpec, champ facultatif random_witness ;
 # ADR 0053 (option B) : DatasetDescriptor, champ companion_files.
-OTHER_V2: tuple[type[ContractModel], ...] = (RateLimitPolicy, ExperimentSpec, DatasetDescriptor)
+# ADR 0051 (protocole 2 du gardien) : la version qualifiée entre dans le mandat, et les fichiers du gardien changent
+# de forme.
+OTHER_V2: tuple[type[ContractModel], ...] = (
+    RateLimitPolicy,
+    ExperimentSpec,
+    DatasetDescriptor,
+    Mandate,
+    GuardianRules,
+    GuardianConfig,
+    GuardianStatus,
+    Heartbeat,
+)
 
 OWNER = Ed25519PrivateKey.generate()
 GATE = Ed25519PrivateKey.generate()
@@ -197,13 +216,13 @@ def test_a_document_signed_under_an_older_version_stays_verifiable_untouched(mon
     before = envelope.model_dump(mode="json")
     current = open_envelope(envelope, Mandate, KEYS)
 
-    # le contrat Mandate passe (fictivement) en version 2 : l'acceptation opérationnelle refuse la v1...
-    monkeypatch.setattr(Mandate, "CONTRACT_VERSION", 2)
+    # le contrat Mandate passe (fictivement) en version 3 : l'acceptation opérationnelle refuse la v2...
+    monkeypatch.setattr(Mandate, "CONTRACT_VERSION", 3)
     with pytest.raises(SignatureError, match="obsolète"):
         open_envelope(envelope, Mandate, KEYS)
     # ... mais l'archive reste vérifiable contre la version de sa signature, en lecture seule
-    archived = verify_archived_envelope(envelope, KEYS, {"Mandate": frozenset({1, 2})})
-    assert archived.doc_version == 1
+    archived = verify_archived_envelope(envelope, KEYS, {"Mandate": frozenset({2, 3})})
+    assert archived.doc_version == 2
     assert archived.envelope_sha256 == current.envelope_sha256
     assert archived.payload_canonical == canonical_json(envelope.payload)
     assert envelope.model_dump(mode="json") == before  # ni réécrite, ni re-signée
@@ -216,7 +235,7 @@ def test_archived_verification_refuses_unknown_versions_and_tampering() -> None:
     tampered = envelope.model_copy(update={"payload": {**envelope.payload, "mandate_id": "autre-mandat"}})
     with pytest.raises(SignatureError, match="Ed25519"):
         verify_archived_envelope(tampered, KEYS)
-    assert verify_archived_envelope(envelope, KEYS).doc_version == 1
+    assert verify_archived_envelope(envelope, KEYS).doc_version == 2
 
 
 # --- décisions de statut signées par le propriétaire ---------------------------------------------------------------

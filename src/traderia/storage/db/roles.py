@@ -560,6 +560,7 @@ UI_REGISTRY_KEYS: Final[tuple[str, ...]] = (
     "payload",
     "per_cycle_usd",
     "qualification_certificate_ids",
+    "qualified_ea_version",
     "received_at",
     "reduce_factor",
     "reporting",

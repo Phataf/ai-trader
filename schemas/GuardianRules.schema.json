@@ -41,6 +41,20 @@
       ],
       "title": "On Heartbeat Stale",
       "type": "string"
+    },
+    "qualified_ea_version": {
+      "anyOf": [
+        {
+          "maxLength": 16,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Qualified Ea Version"
     }
   },
   "title": "GuardianRules",

@@ -15,7 +15,7 @@ import yaml
 
 from traderia.core.contracts import GuardianConfig, GuardianStatus, Heartbeat, LockFile
 from traderia.core.contracts.enums import KillSwitchLevel
-from traderia.core.contracts.guardian import GuardianEvent, GuardianRules
+from traderia.core.contracts.guardian import GuardianEvent, GuardianRules, LockSeen
 
 pytestmark = pytest.mark.unit
 
@@ -25,9 +25,15 @@ EXPERT = MQL5 / "Experts" / "TraderIA" / "Guardian.mq5"
 PROTOCOL = MQL5 / "Include" / "TraderIA" / "Protocol.mqh"
 LOCK_RULE = MQL5 / "Include" / "TraderIA" / "LockRule.mqh"
 LEASE_RULE = MQL5 / "Include" / "TraderIA" / "LeaseRule.mqh"  # exclusivité par identité de compte (E4, P2)
+QUOTA_RULE = MQL5 / "Include" / "TraderIA" / "QuotaRule.mqh"  # quota de la variante S (T4)
 SELF_TEST = MQL5 / "Scripts" / "TraderIA" / "GuardianSelfTest.mq5"
-SOURCES = (EXPERT, PROTOCOL, LOCK_RULE, LEASE_RULE, SELF_TEST)
-INCLUDES = {"<TraderIA/Protocol.mqh>", "<TraderIA/LockRule.mqh>", "<TraderIA/LeaseRule.mqh>"}
+SOURCES = (EXPERT, PROTOCOL, LOCK_RULE, LEASE_RULE, QUOTA_RULE, SELF_TEST)
+INCLUDES = {
+    "<TraderIA/Protocol.mqh>",
+    "<TraderIA/LockRule.mqh>",
+    "<TraderIA/LeaseRule.mqh>",
+    "<TraderIA/QuotaRule.mqh>",
+}
 
 
 def code(path: Path) -> str:
@@ -58,7 +64,7 @@ def test_no_network_no_dll_no_other_program(path: Path) -> None:
 
 def test_only_the_expert_can_send_and_only_from_one_place() -> None:
     sending = re.compile(r"\bOrderSend\w*\s*\(|\bMqlTradeRequest\b")
-    for path in (PROTOCOL, LOCK_RULE, LEASE_RULE, SELF_TEST):
+    for path in (PROTOCOL, LOCK_RULE, LEASE_RULE, QUOTA_RULE, SELF_TEST):
         assert not sending.search(code(path)), path.name
     assert len(re.findall(r"\bOrderSend\w*\s*\(", code(EXPERT))) == 1
     assert "OrderSend(request,result)" in function("SendOnce")
@@ -207,7 +213,12 @@ def test_read_fields_match_the_contracts() -> None:
     read = r'json\.(?:Text|Integer|Decimal)\("([\w.]+)"'
     common = {"protocol", "login"}
     assert set(re.findall(read, function("SameAccount"))) == common
-    assert common | set(re.findall(read, function("ParseBeat"))) == set(Heartbeat.model_fields)
+    beat = function("ParseBeat")
+    seen = {f"lock_seen.{name}" for name in LockSeen.model_fields}
+    assert common | set(re.findall(read, beat)) == set(Heartbeat.model_fields) - {"lock_seen"} | seen
+    assert 'beat.has_seen=!json.IsNull("lock_seen");' in beat
+    without_lock = len(Heartbeat.model_fields)
+    assert f"json.Count()!=(beat.has_seen ? {without_lock - 1 + len(seen)} : {without_lock})" in beat
     assert common | set(re.findall(read, function("ParseLock"))) == set(LockFile.model_fields)
     config = common | set(re.findall(read, function("ParseConfig")))
     rules = {f"rules.{name}" for name in GuardianRules.model_fields}

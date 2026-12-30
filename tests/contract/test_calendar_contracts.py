@@ -75,13 +75,19 @@ def test_the_envelope_moves_to_version_3_and_admits_the_owner_signed_verificatio
     ("name", "model"), [("mandate", Mandate), ("status_decision", StrategyStatusDecision)], ids=["v1", "v2"]
 )
 def test_documents_signed_before_version_3_still_verify_and_read(name: str, model: type[Any]) -> None:
-    """Enveloppes scellées par le code d'ec447b1 (``SignedEnvelope`` v2) : aucune n'est à resigner."""
+    """Enveloppes scellées par le code d'ec447b1 (``SignedEnvelope`` v2) : elles se vérifient toujours en archive. Le
+    mandat est plus strict depuis l'ADR 0051 (version 2) : sa version 1 n'est plus acceptée à l'enregistrement et se
+    resigne ; la décision de statut reste acceptée telle quelle."""
     raw = base64.b64decode((FIXTURES / "owner-fixture.pub.b64").read_text(encoding="utf-8").strip())
     keys = {"owner-fixture": public_key_from_raw(raw)}
     envelope = SignedEnvelope.model_validate_json((FIXTURES / f"{name}.envelope.json").read_bytes())
     assert envelope.envelope_version == 1
     assert envelope.doc_version in KNOWN_SIGNED_VERSIONS[model.__name__]
-    assert isinstance(open_envelope(envelope, model, keys).document, model)
+    if model is Mandate:
+        with pytest.raises(SignatureError, match="obsol"):
+            open_envelope(envelope, model, keys)
+    else:
+        assert isinstance(open_envelope(envelope, model, keys).document, model)
     assert verify_archived_envelope(envelope, keys).doc_version == envelope.doc_version
 
 

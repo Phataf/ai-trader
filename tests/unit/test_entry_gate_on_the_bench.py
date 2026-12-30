@@ -155,3 +155,76 @@ def test_the_guardian_status_carries_the_fingerprint_of_the_configuration_it_app
     assert status.lock_state is KillSwitchLevel.NONE
     path.guardian.set_lock("marge")
     assert path.guardian.publish_status().lock_state is LOCK
+
+
+# --- protocole 2 : le gardien simulé n'est « capable » que si le courtier factice l'est (ADR 0051) ---------------
+
+
+def algo_trading_off(path: Path) -> None:
+    path.broker.set_algo_trading(False)
+
+
+def account_trading_off(path: Path) -> None:
+    path.broker.set_account_permissions(trade_allowed=False, trade_expert=True)
+
+
+def experts_off(path: Path) -> None:
+    path.broker.set_account_permissions(trade_allowed=True, trade_expert=False)
+
+
+def server_link_lost(path: Path) -> None:
+    path.broker.lose_server_link()
+
+
+def mql_trading_off(path: Path) -> None:
+    """Le courtier factice ne connaît pas l'autorisation de ce programme : le banc la reçoit en paramètre explicite."""
+    path.guardian.mql_trade_allowed = False
+
+
+@pytest.mark.parametrize(
+    ("trouble", "flag"),
+    [
+        (server_link_lost, "terminal_connected"),
+        (algo_trading_off, "terminal_trade_allowed"),
+        (mql_trading_off, "mql_trade_allowed"),
+        (account_trading_off, "account_trade_allowed"),
+        (experts_off, "account_trade_expert"),
+    ],
+    ids=["terminal-connected", "terminal-trade", "mql-trade", "account-trade", "account-expert"],
+)
+def test_a_guardian_that_cannot_close_on_the_bench_is_named_by_the_gate(
+    trouble: Callable[[Path], None], flag: str
+) -> None:
+    """Le moteur de risque voit déjà un terminal coupé ; ici le contrôle d'entrée lit l'état écrit par le gardien."""
+    path = Path()
+    trouble(path)
+    status = path.guardian.publish_status()
+    assert status.can_close is False
+    assert getattr(status.trade_flags, flag) is False
+    assert status.trade_flags.missing() == (flag,)
+    doubts = path.entry_gate()(path.account_ref)
+    assert any("ne peut pas fermer" in doubt and flag in doubt for doubt in doubts), doubts
+
+
+def test_a_guardian_that_cannot_close_refuses_the_whole_entry_and_sends_nothing() -> None:
+    path = Path()
+    mql_trading_off(path)  # seul indicateur que le courtier factice laisse passer jusqu'au contrôle d'entrée
+    assert "ne peut pas fermer" in refused(path)
+
+
+def test_the_simulated_status_is_capable_only_when_every_flag_is_set_on_the_bench() -> None:
+    path = Path()
+    status = path.guardian.publish_status()
+    assert status.can_close is True
+    assert status.trade_flags.missing() == ()
+
+
+def test_an_exit_passes_even_when_the_guardian_cannot_close() -> None:
+    """Le contrôle d'entrée ne juge que les entrées : une sortie n'y passe jamais (le courtier l'accepte ici)."""
+    path = Path()
+    path.enter()
+    (held,) = path.broker.positions()
+    mql_trading_off(path)
+    assert path.guardian.publish_status().can_close is False
+    assert path.dispatcher().dispatch(path.closing(held)) is CommandStatus.FILLED
+    assert path.broker.positions() == ()
