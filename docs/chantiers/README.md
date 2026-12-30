@@ -164,7 +164,7 @@ vérifier d'abord avec `git log origin/main..HEAD`). Avant chaque PR : rebase, p
    > tu es dans le worktree et sur la branche indiqués par ton fichier d'état. Suis ce prompt : présente ta
    > compréhension, les ambiguïtés et le plan du premier jalon, puis attends ma validation. Ne modifie que les
    > fichiers attribués à ton chantier ; tout besoin sur un fichier transversal va dans ton fichier d'état pour la
-   > session de coordination. Aucune fusion automatique ; le mode réel reste verrouillé.
+   > session de coordination. Tu ne fusionnes aucune PR ; le mode réel reste verrouillé.
 
 5. Reprise après interruption : nouvelle session dans le même worktree, même message ; le fichier d'état fait foi.
 

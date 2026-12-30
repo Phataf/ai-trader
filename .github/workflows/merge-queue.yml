@@ -1,0 +1,59 @@
+name: merge-queue
+
+# File de fusion (docs/runbook/file-de-fusion.md). Inerte tant que le propriétaire n'a pas : 1. créé la variable de
+# dépôt FILE_DE_FUSION=active ; 2. réglé l'environnement « fusions », réservé à la branche main ; 3. mis GEL=non.
+# Elle ne suit que la liste approuvée (secret LISTE_FUSIONS) et n'exécute aucun code venu d'une PR.
+on:
+  # Fin d'une CI : la PR suivante part tout de suite.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  # Secours, et fin des gels. GitHub peut retarder ce réveil.
+  schedule:
+    - cron: "4-59/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Une seule passe à la fois ; une passe commencée va au bout.
+concurrency:
+  group: merge-queue
+  cancel-in-progress: false
+
+jobs:
+  pass:
+    # La variable évite aussi que GitHub crée l'environnement tout seul, sans sa restriction à main.
+    if: vars.FILE_DE_FUSION == 'active' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    environment:
+      name: fusions
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: main
+      # Jeton d'une heure, limité à ce dépôt et à ces droits. Ni administration, ni secrets, ni workflows.
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          # Sert seulement à relancer une CI qu'une panne de GitHub a interrompue avant le code du projet.
+          permission-actions: write
+          permission-checks: read
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+      # Bibliothèque standard seulement : rien n'est installé à côté du jeton.
+      - run: python3 -m scripts.merge_queue pass
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          LISTE_FUSIONS: ${{ secrets.LISTE_FUSIONS }}
+          GEL: ${{ vars.GEL }}
+          JOURNAL: ${{ vars.JOURNAL }}

@@ -50,6 +50,10 @@
           {
             "context": "integration-pg",
             "integration_id": 15368
+          },
+          {
+            "context": "ui",
+            "integration_id": 15368
           }
         ]
       }
