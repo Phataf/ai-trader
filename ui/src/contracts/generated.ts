@@ -908,20 +908,23 @@ export type ManagedMagics = [number, ...number[]];
 export type MandateEnvelopeSha256 = string;
 export type MandateId3 = string;
 export type MandateVersion2 = number;
-export type Protocol = 1;
+export type Protocol = 2;
 export type CloseUnprotectedAfterSeconds = number;
 export type HeartbeatStaleSeconds = number;
 export type MarginLevelEmergencyPct = number | string | null;
 export type OnHeartbeatStale = "ALERT_ONLY" | "CLOSE_ALL";
+export type QualifiedEaVersion = string | null;
 export type WrittenAtUtc = string;
 export type AtServer = string;
 export type Code1 = string;
 export type Detail2 = string;
 export type Balance1 = number | string;
+export type CanClose = boolean;
 export type ConfigSha2563 = string | null;
 export type EaVersion = string;
 export type Equity1 = number | string;
 export type Events = GuardianEvent[];
+export type GuardianMagic = number;
 export type HeartbeatAgeSeconds = number;
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -932,11 +935,18 @@ export type Login3 = number;
 export type MarginLevelPct1 = number | string | null;
 export type PositionsOpen = number;
 export type PositionsWithoutStop = number;
-export type Protocol1 = 1;
+export type Protocol1 = 2;
+export type AccountTradeAllowed = boolean;
+export type AccountTradeExpert = boolean;
+export type MqlTradeAllowed = boolean;
+export type TerminalConnected1 = boolean;
+export type TerminalTradeAllowed1 = boolean;
 export type WrittenAtServer = string;
 export type ConnectorState = "STARTING" | "CONNECTED" | "DEGRADED" | "PAUSED" | "STOPPING";
+export type Origin = string;
+export type SinceUtc = string;
 export type Login4 = number;
-export type Protocol2 = 1;
+export type Protocol2 = 2;
 export type Seq1 = number;
 export type WrittenAtUtc1 = string;
 /**
@@ -1211,10 +1221,10 @@ export type TermsUrl = string | null;
 export type TradingDecision = boolean;
 export type Transformation = boolean;
 export type Login5 = number;
-export type Origin = string;
+export type Origin1 = string;
 export type Protocol3 = 1;
 export type Reason3 = string;
-export type SinceUtc = string;
+export type SinceUtc1 = string;
 export type PerCycleUsd = number | string | null;
 export type TotalUsd2 = number | string | null;
 export type Frequency = "DAILY" | "WEEKLY" | "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "ANNUAL" | "OTHER";
@@ -3333,6 +3343,7 @@ export interface ContractIndex {
   GuardianEvent?: GuardianEvent;
   GuardianRules?: GuardianRules;
   GuardianStatus?: GuardianStatus;
+  GuardianTradeFlags?: GuardianTradeFlags;
   Heartbeat?: Heartbeat;
   HoldingRules?: HoldingRules;
   IntelligenceFact?: IntelligenceFact;
@@ -3344,6 +3355,7 @@ export interface ContractIndex {
   LedgerEntry?: LedgerEntry;
   LicenceRights?: LicenceRights;
   LockFile?: LockFile;
+  LockSeen?: LockSeen;
   LossBudget?: LossBudget;
   MacroObservation?: MacroObservation;
   ManagementCommand?: ManagementCommand;
@@ -4394,6 +4406,7 @@ export interface GuardianRules {
   heartbeat_stale_seconds?: HeartbeatStaleSeconds;
   margin_level_emergency_pct?: MarginLevelEmergencyPct;
   on_heartbeat_stale?: OnHeartbeatStale;
+  qualified_ea_version?: QualifiedEaVersion;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -4410,10 +4423,12 @@ export interface GuardianEvent {
  */
 export interface GuardianStatus {
   balance: Balance1;
+  can_close: CanClose;
   config_sha256?: ConfigSha2563;
   ea_version: EaVersion;
   equity: Equity1;
   events?: Events;
+  guardian_magic: GuardianMagic;
   heartbeat_age_seconds: HeartbeatAgeSeconds;
   lock_state: KillSwitchLevel;
   login: Login3;
@@ -4421,7 +4436,21 @@ export interface GuardianStatus {
   positions_open: PositionsOpen;
   positions_without_stop: PositionsWithoutStop;
   protocol?: Protocol1;
+  trade_flags: GuardianTradeFlags;
   written_at_server: WrittenAtServer;
+}
+/**
+ * Les cinq indicateurs dont ``GuardianStatus.can_close`` est le ET, pour le diagnostic. Aucune donnée de compte.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "GuardianTradeFlags".
+ */
+export interface GuardianTradeFlags {
+  account_trade_allowed: AccountTradeAllowed;
+  account_trade_expert: AccountTradeExpert;
+  mql_trade_allowed: MqlTradeAllowed;
+  terminal_connected: TerminalConnected1;
+  terminal_trade_allowed: TerminalTradeAllowed1;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -4430,10 +4459,24 @@ export interface GuardianStatus {
 export interface Heartbeat {
   connector_state: ConnectorState;
   kill_level: KillSwitchLevel;
+  lock_seen: LockSeen | null;
   login: Login4;
   protocol?: Protocol2;
   seq: Seq1;
   written_at_utc: WrittenAtUtc1;
+}
+/**
+ * Le verrou que le connecteur a lu en place dans le fichier et que son journal connaît (ADR 0051).
+ *
+ * Les deux textes sont ceux du fichier du verrou, tels qu'écrits : le gardien les compare comme du texte, jamais
+ * comme des dates reconverties. L'origine n'est pas ramenée à une origine connue du service.
+ *
+ * This interface was referenced by `ContractIndex`'s JSON-Schema
+ * via the `definition` "LockSeen".
+ */
+export interface LockSeen {
+  origin: Origin;
+  since_utc: SinceUtc;
 }
 /**
  * This interface was referenced by `ContractIndex`'s JSON-Schema
@@ -4593,10 +4636,10 @@ export interface LicenceRights {
 export interface LockFile {
   level: KillSwitchLevel;
   login: Login5;
-  origin: Origin;
+  origin: Origin1;
   protocol?: Protocol3;
   reason: Reason3;
-  since_utc: SinceUtc;
+  since_utc: SinceUtc1;
 }
 /**
  * Budget de perte fixé par le propriétaire. Le total est obligatoire avant tout mandat réel. Sa consommation se
@@ -4715,6 +4758,9 @@ export interface StrategyRef {
  * contenu différent. Tout changement qui n'est pas un pur resserrement (``mandate_change_is_tightening``) ne
  * s'applique que 24 heures après l'enregistrement du document par le VPS.
  *
+ * Version 2 (ADR 0051) : les règles du gardien portent ``qualified_ea_version``. Une enveloppe signée avant ce
+ * changement n'est plus enregistrée ; un registre déjà écrit se relit.
+ *
  * This interface was referenced by `ContractIndex`'s JSON-Schema
  * via the `definition` "Mandate".
  */
@@ -4766,6 +4812,7 @@ export interface GuardianRules1 {
   heartbeat_stale_seconds?: HeartbeatStaleSeconds;
   margin_level_emergency_pct?: MarginLevelEmergencyPct;
   on_heartbeat_stale?: OnHeartbeatStale;
+  qualified_ea_version?: QualifiedEaVersion;
 }
 export interface HoldingRules1 {
   allowed_horizons?: AllowedHorizons;

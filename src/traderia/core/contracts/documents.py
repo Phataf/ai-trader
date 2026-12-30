@@ -64,7 +64,7 @@ SIGNER_ROLE_BY_DOC_TYPE: Final[dict[str, str]] = {
 signer un mandat, ni la clé du propriétaire un certificat."""
 
 KNOWN_SIGNED_VERSIONS: Final[Mapping[str, frozenset[int]]] = {
-    "Mandate": frozenset({1}),
+    "Mandate": frozenset({1, 2}),  # 2 : ADR 0051, ``guardian.qualified_ea_version``
     "GlobalLossBudget": frozenset({1}),
     "QualificationCertificate": frozenset({1}),
     "RearmDocument": frozenset({1}),

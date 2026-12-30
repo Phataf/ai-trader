@@ -11,13 +11,14 @@ import os
 from datetime import datetime, timedelta
 
 from tests.fake_broker_support import close
-from traderia.core.contracts import GuardianStatus, Heartbeat, LockFile
+from traderia.core.contracts import GuardianStatus, GuardianTradeFlags, Heartbeat, LockFile
 from traderia.core.contracts.enums import KillSwitchLevel, Side
 from traderia.core.ports import BrokerOrderType, Clock
 from traderia.mt5.fake_broker import FakeBroker
 from traderia.mt5.guardian_bridge import LEVEL_RANK, GuardianFiles
 
 REWRITE_AFTER = timedelta(seconds=15)  # H-GUARD-03
+EA_VERSION = "simulateur"  # la version que publie le simulateur ; un mandat de banc la qualifie (ADR 0051)
 CONFIRMING_BEATS = 2
 
 
@@ -29,8 +30,20 @@ def write_as_guardian(files: GuardianFiles, lock: LockFile) -> None:
 
 
 class FileGuardian:
-    def __init__(self, files: GuardianFiles, broker: FakeBroker, clock: Clock) -> None:
+    def __init__(
+        self,
+        files: GuardianFiles,
+        broker: FakeBroker,
+        clock: Clock,
+        *,
+        guardian_magic: int = 1,
+        mql_trade_allowed: bool = True,
+    ) -> None:
         self._files = files
+        self._guardian_magic = guardian_magic  # celui que le gardien publie dans son état (ADR 0051)
+        # Quatre indicateurs viennent du courtier factice à chaque publication. Le cinquième, l'autorisation de ce
+        # programme (``MQL_TRADE_ALLOWED``), n'existe pas chez lui : hypothèse du banc, fixée ici, vraie par défaut.
+        self.mql_trade_allowed = mql_trade_allowed
         self._broker = broker
         self._clock = clock
         self.held: LockFile | None = None
@@ -113,11 +126,22 @@ class FileGuardian:
             applied = None
         beat = self._read_beat()
         account = self._broker.account_info()
+        terminal = self._broker.terminal_info()
+        flags = GuardianTradeFlags(
+            terminal_connected=terminal.connected,
+            terminal_trade_allowed=terminal.trade_allowed,
+            mql_trade_allowed=self.mql_trade_allowed,
+            account_trade_allowed=account.trade_allowed,
+            account_trade_expert=account.trade_expert,
+        )
         positions = self._broker.positions()
         status = GuardianStatus(
             login=self._files.login,
             written_at_server=now.strftime("%Y.%m.%d %H:%M:%S"),
-            ea_version="simulateur",
+            ea_version=EA_VERSION,
+            can_close=flags.all_set(),
+            trade_flags=flags,
+            guardian_magic=self._guardian_magic,
             balance=account.balance,
             equity=account.equity,
             lock_state=self.held.level if self.held is not None else KillSwitchLevel.NONE,

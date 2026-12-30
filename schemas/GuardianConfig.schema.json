@@ -43,6 +43,20 @@
           ],
           "title": "On Heartbeat Stale",
           "type": "string"
+        },
+        "qualified_ea_version": {
+          "anyOf": [
+            {
+              "maxLength": 16,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Qualified Ea Version"
         }
       },
       "title": "GuardianRules",
@@ -84,8 +98,8 @@
       "type": "integer"
     },
     "protocol": {
-      "const": 1,
-      "default": 1,
+      "const": 2,
+      "default": 2,
       "title": "Protocol",
       "type": "integer"
     },

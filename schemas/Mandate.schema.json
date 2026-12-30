@@ -209,6 +209,20 @@
           ],
           "title": "On Heartbeat Stale",
           "type": "string"
+        },
+        "qualified_ea_version": {
+          "anyOf": [
+            {
+              "maxLength": 16,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Qualified Ea Version"
         }
       },
       "title": "GuardianRules",
@@ -610,7 +624,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Mandat du propriétaire. Il circule dans une ``SignedEnvelope`` Ed25519 (clé du propriétaire, conservée hors du\nVPS) : l'enveloppe porte la clé, la date déclarée et la signature (ADR 0023).\n\nAnti-rejeu : ``(mandate_id, version)`` croît strictement ; chaque version cite celle qu'elle remplace ; le registre\ndes versions (jalon 1.1) refuse une version inférieure ou égale à la dernière acceptée, et une même version au\ncontenu différent. Tout changement qui n'est pas un pur resserrement (``mandate_change_is_tightening``) ne\ns'applique que 24 heures après l'enregistrement du document par le VPS.",
+  "description": "Mandat du propriétaire. Il circule dans une ``SignedEnvelope`` Ed25519 (clé du propriétaire, conservée hors du\nVPS) : l'enveloppe porte la clé, la date déclarée et la signature (ADR 0023).\n\nAnti-rejeu : ``(mandate_id, version)`` croît strictement ; chaque version cite celle qu'elle remplace ; le registre\ndes versions (jalon 1.1) refuse une version inférieure ou égale à la dernière acceptée, et une même version au\ncontenu différent. Tout changement qui n'est pas un pur resserrement (``mandate_change_is_tightening``) ne\ns'applique que 24 heures après l'enregistrement du document par le VPS.\n\nVersion 2 (ADR 0051) : les règles du gardien portent ``qualified_ea_version``. Une enveloppe signée avant ce\nchangement n'est plus enregistrée ; un registre déjà écrit se relit.",
   "properties": {
     "account_refs": {
       "items": {
@@ -689,7 +703,8 @@
         "close_unprotected_after_seconds": 5,
         "heartbeat_stale_seconds": 60,
         "margin_level_emergency_pct": null,
-        "on_heartbeat_stale": "ALERT_ONLY"
+        "on_heartbeat_stale": "ALERT_ONLY",
+        "qualified_ea_version": null
       }
     },
     "holding": {

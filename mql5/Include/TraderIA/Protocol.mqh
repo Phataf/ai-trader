@@ -12,7 +12,11 @@
 #define LEVEL_CLOSE 2
 #define LEVEL_INVALID -1
 
-#define PROTOCOL_VERSION "1"
+#define PROTOCOL_STATUS 2          // guardian.json (ADR 0051)
+#define PROTOCOL_BEAT 2            // heartbeat.json
+#define PROTOCOL_CONFIG 2          // config.json
+#define PROTOCOL_LOCK 1            // lock.json: same form, a lock set before the upgrade is still read after it
+#define STALE_SECONDS_MAX 600      // largest heartbeat_stale_seconds the contract allows
 #define MAX_FILE_BYTES 65536
 
 enum JSON_KIND

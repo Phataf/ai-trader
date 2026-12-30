@@ -149,6 +149,7 @@ def test_the_self_test_cases_agree_with_the_python_rule() -> None:
         "<TraderIA/Protocol.mqh>",
         "<TraderIA/LockRule.mqh>",
         "<TraderIA/LeaseRule.mqh>",
+        "<TraderIA/QuotaRule.mqh>",
     }
 
 
@@ -182,7 +183,7 @@ def test_the_claim_follows_the_rule_and_a_lost_lease_is_never_fought_for() -> No
         "g_lease_state=LEASE_OWNER;",
     ]
     assert [claim.index(step) for step in order] == sorted(claim.index(step) for step in order)
-    assert "long now=(long)(GetTickCount64()/1000);" in claim
+    assert "long now=(long)(NowMs()/1000);" in claim
     assert "long word=LeaseWord(g_lease_token,now+LEASE_SECONDS);" in claim
     assert re.search(
         r"if\(action==LEASE_LOSE \|\| action==LEASE_STAY_LOST\)\s*\{\s*LoseLease\(\);\s*return false;", claim

@@ -92,8 +92,10 @@
 >    Le simulateur des tests (`tests/guardian_support.py`) écrit le protocole 2 **dès la montée**, dans le même
 >    changement ; sinon les bancs `FakeBroker` qui branchent `EntryGate` refuseraient tout.
 > 5. **Sorties.** Rien ne change : réductions et fermetures ne passent jamais par le contrôle d'entrée.
-> 6. **Une seule source qualifiée** : variante S et protocole 2 ensemble, `EA_VERSION` 0.3.0, sur une branche neuve
->    issue de `lot1/gardien-s` 6dee01c, tests d'abord.
+> 6. **Une seule source qualifiée** : variante S, protocole 2 et règle du programme silencieux ensemble, `EA_VERSION`
+>    0.4.0, sur une branche neuve issue de `lot1/gardien-s` 6dee01c, tests d'abord. La 0.3.0, compilée à l'essai le
+>    2026-12-22, n'est ni qualifiée ni chargée. Une source modifiée après une compilation prend un nouveau numéro avant
+>    la suivante.
 > 7. **Numéro magique attendu** : il reste dans la configuration du connecteur (`EntryGate.guardian_magic`). Il n'entre
 >    pas dans le mandat : on ne le signe pas deux fois.
 >

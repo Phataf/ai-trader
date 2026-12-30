@@ -42,6 +42,7 @@ from traderia.core.contracts.enums import (
     ExecutionOrigin,
     TradingMode,
 )
+from traderia.core.contracts.guardian import GuardianRules
 from traderia.core.contracts.journal import DealRecord
 from traderia.core.ports import FixedClock
 from traderia.core.provenance import EnvironmentKind
@@ -366,6 +367,48 @@ def visible_registry(base: PgTestDatabase) -> list[dict[str, Any]]:
     sql = f"SELECT * FROM tia.{r.UI_REGISTRY_VIEW} ORDER BY stream, seq"  # noqa: S608 - constante
     with base.as_role(r.UI_ROLE).connect() as connection:
         return [dict(row) for row in connection.execute(text(sql)).mappings()]
+
+
+def test_a_mandate_with_a_qualified_guardian_version_reaches_the_ui(pg_db: PgTestDatabase) -> None:
+    """ADR 0051 : la clé ``qualified_ea_version`` est admise par la vue ; sans elle le corps serait retenu."""
+    with pg_db.child(kind=EnvironmentKind.SIMULATION) as base:
+        owner = Ed25519PrivateKey.generate()
+        registry = mandate_registry(PgChainedStream(base.as_role("tia_control"), "document_registry", MANDATES))
+        document = mandate(guardian=GuardianRules(qualified_ea_version="0.3.0"))
+        envelope = seal(document, owner, "owner-2026", FACTORY_NOW - timedelta(hours=1))
+        registry.register(envelope, {"owner-2026": owner.public_key()}, now=FACTORY_NOW)
+        (row,) = visible_registry(base)
+        assert row["body_json"] is not None
+        body = json.loads(row["body_json"])
+        assert body["envelope"]["payload"]["guardian"]["qualified_ea_version"] == "0.3.0"
+        assert registry_state(base) == {MANDATES: ChainState.VERIFIED}
+
+
+def registry_view_state(engine: Engine) -> dict[str, Any]:
+    sql = (
+        "SELECT pg_get_viewdef(c.oid) AS definition, c.relacl::text AS acl, c.reloptions AS options, "
+        "pg_get_userbyid(c.relowner) AS owner FROM pg_class AS c "
+        "WHERE c.oid = 'tia.document_registry_redacted'::regclass"
+    )
+    with engine.connect() as connection:
+        return dict(connection.execute(text(sql)).mappings().one())
+
+
+def test_the_registry_view_migration_changes_the_view_and_nothing_else(pg_db: PgTestDatabase) -> None:
+    """Montée, descente d'un cran, remontée : seule la définition change ; propriétaire, droits et options restent."""
+    with pg_db.scratch() as engine:
+        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        at_head = registry_view_state(engine)
+        migrate.downgrade(engine, "0022")
+        before = registry_view_state(engine)
+        migrate.upgrade(engine, environment_kind=EnvironmentKind.SIMULATION)
+        again = registry_view_state(engine)
+    assert "qualified_ea_version" in at_head["definition"]
+    assert "qualified_ea_version" not in before["definition"]
+    assert again == at_head
+    for kept in ("acl", "options", "owner"):
+        assert before[kept] == at_head[kept]
+    assert at_head["options"] == ["security_barrier=true"]
 
 
 def test_a_signed_mandate_is_still_verified_independently(pg_db: PgTestDatabase) -> None:

@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "description": "Les cinq indicateurs dont ``GuardianStatus.can_close`` est le ET, pour le diagnostic. Aucune donnée de compte.",
+  "properties": {
+    "account_trade_allowed": {
+      "title": "Account Trade Allowed",
+      "type": "boolean"
+    },
+    "account_trade_expert": {
+      "title": "Account Trade Expert",
+      "type": "boolean"
+    },
+    "mql_trade_allowed": {
+      "title": "Mql Trade Allowed",
+      "type": "boolean"
+    },
+    "terminal_connected": {
+      "title": "Terminal Connected",
+      "type": "boolean"
+    },
+    "terminal_trade_allowed": {
+      "title": "Terminal Trade Allowed",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "terminal_connected",
+    "terminal_trade_allowed",
+    "mql_trade_allowed",
+    "account_trade_allowed",
+    "account_trade_expert"
+  ],
+  "title": "GuardianTradeFlags",
+  "type": "object"
+}

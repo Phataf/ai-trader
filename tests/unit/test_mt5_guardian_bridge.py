@@ -53,6 +53,7 @@ pytestmark = pytest.mark.unit
 LOGIN = 51234567
 NOW = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
 ENVELOPE = "ab" * 32
+MAGIC = 770001  # celui du connecteur, que le gardien publie (ADR 0051)
 L = KillSwitchLevel
 
 
@@ -70,6 +71,15 @@ def status(**over: Any) -> GuardianStatus:
         "login": LOGIN,
         "written_at_server": "2026.12.09 12:00:00",
         "ea_version": "1.0.0",
+        "can_close": True,
+        "trade_flags": {
+            "terminal_connected": True,
+            "terminal_trade_allowed": True,
+            "mql_trade_allowed": True,
+            "account_trade_allowed": True,
+            "account_trade_expert": True,
+        },
+        "guardian_magic": MAGIC,
         "balance": Decimal(100),
         "equity": Decimal(100),
         "lock_state": L.NONE,
@@ -429,7 +439,14 @@ def test_reading_the_status(files: GuardianFiles) -> None:
 
 
 def assess(files: GuardianFiles, expected: str | None = None) -> Any:
-    return assess_guardian(files, expected_config_sha256=expected or ENVELOPE, now=NOW)
+    return assess_guardian(
+        files,
+        expected_config_sha256=expected or ENVELOPE,
+        now=NOW,
+        expected_magic=MAGIC,
+        managed_magics=frozenset({7001}),
+        rules=GuardianRules(qualified_ea_version="1.0.0"),
+    )
 
 
 def test_a_fresh_guardian_applying_the_mandate_s_config_allows_new_risk(files: GuardianFiles) -> None:

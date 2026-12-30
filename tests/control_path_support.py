@@ -32,7 +32,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from tests.control_service_support import CALENDAR, LIMITS, PLENTY, A, MemoryRegister, measures
 from tests.factories import HMAC_KEY, HMAC_KEY_ID, intent, management, mandate
 from tests.fake_broker_support import GOLD, LOGIN, PASSWORD, SERVER, START, account, fx_symbol, gold_symbol
-from tests.guardian_support import FileGuardian
+from tests.guardian_support import EA_VERSION, FileGuardian
 from tests.modification_support import no_previous_modification
 from tests.mt5_support import AuditTrail, demo_config
 from tests.unit.test_compliance_rules import POLICY, FakeBudget
@@ -81,6 +81,7 @@ from traderia.control_service.unsettled import SignedEntry, unsettled_entries
 from traderia.core.contracts import (
     DealRecord,
     FinancialCycle,
+    GuardianRules,
     KillSwitchLevel,
     KillSwitchState,
     ManagementAction,
@@ -338,13 +339,14 @@ class Path:
     @functools.cached_property
     def guardian(self) -> FileGuardian:
         """Créé à la première lecture, sur le courtier du banc à ce moment : un banc dérivé peut l'avoir remplacé."""
-        return FileGuardian(self.guardian_files, self.broker, self.clock)
+        return FileGuardian(self.guardian_files, self.broker, self.clock, guardian_magic=GUARDIAN_MAGIC)
 
     def entry_gate(self) -> EntryGate:
         return EntryGate(
             account_ref=self.account_ref,
             files=self.guardian_files,
             expected_config_sha256=lambda: self.expected_guardian_config,
+            expected_rules=lambda: GuardianRules(qualified_ea_version=EA_VERSION),
             guardian_magic=self.guardian_magic,
             managed_magics=frozenset({MAGIC}),
             outstanding=self.outstanding,

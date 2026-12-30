@@ -1,0 +1,24 @@
+{
+  "additionalProperties": false,
+  "description": "Le verrou que le connecteur a lu en place dans le fichier et que son journal connaît (ADR 0051).\n\nLes deux textes sont ceux du fichier du verrou, tels qu'écrits : le gardien les compare comme du texte, jamais\ncomme des dates reconverties. L'origine n'est pas ramenée à une origine connue du service.",
+  "properties": {
+    "origin": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Origin",
+      "type": "string"
+    },
+    "since_utc": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Since Utc",
+      "type": "string"
+    }
+  },
+  "required": [
+    "origin",
+    "since_utc"
+  ],
+  "title": "LockSeen",
+  "type": "object"
+}
