@@ -9,10 +9,11 @@ Lecture seule, par la bibliothèque standard et l'API Windows (``ctypes``), sans
   ni ``TERMINAL_NOT_ALONE`` (B et C), ni ``TERMINAL_NOT_UNIQUE`` ne le signalent. Le propriétaire vérifie donc
   lui-même les ``terminal64.exe`` en marche dans le Gestionnaire des tâches ;
 - l'identité de chaque terminal : son PID et l'heure de démarrage du processus, par la même requête limitée. Un terminal
-  fermé puis relancé au même chemin n'a plus la même identité (P0-3, V14).
+  fermé puis relancé au même chemin n'a plus la même identité (P0-3, V14) ;
+- le dernier compte d'un terminal désigné : vrai, faux ou illisible, jamais une valeur (``last_account``).
 
-Toute autre réponse lève ``HostUnreadableError`` : une lecture en échec n'est jamais prise pour « rien d'ouvert ». Le
-message ne cite ni adresse ni erreur d'origine.
+Sauf pour ce dernier point, qui rend ``None``, toute autre réponse lève ``HostUnreadableError`` : une lecture en échec
+n'est jamais prise pour « rien d'ouvert ». Le message ne cite ni adresse ni erreur d'origine.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any, Final
+
+from .last_account import holds_account
 
 INTERNAL_SERVER_PORTS: Final = (22345, 22346)
 TERMINAL_IMAGE: Final = "terminal64.exe"
@@ -126,6 +129,7 @@ class LocalMachine:
     probe: Callable[[int], bool] = port_listening
     images: Callable[[], tuple[str, ...]] = process_images
     identities: Callable[[], tuple[ProcessIdentity, ...]] = process_identities
+    last_account: Callable[[str, int, str], bool | None] = holds_account
 
     def open_ports(self) -> tuple[int, ...]:
         return tuple(port for port in INTERNAL_SERVER_PORTS if self.probe(port))
@@ -135,6 +139,9 @@ class LocalMachine:
 
     def terminal_processes(self) -> tuple[ProcessIdentity, ...]:
         return tuple(found for found in self.identities() if _is_terminal(found.image))
+
+    def holds_account(self, terminal_path: str, login: int, server: str) -> bool | None:
+        return self.last_account(terminal_path, login, server)
 
 
 def _is_terminal(image: str) -> bool:

@@ -61,8 +61,9 @@ borne de 480 minutes, arrêt du lanceur expiré, exclusion mutuelle des lectures
 5. Aucune fenêtre PowerShell élevée ni d'un autre compte ouverte sur le poste (§ Lancement).
 
 6. Contrôle à l'écran par le propriétaire : le terminal affiche le compte de démo A, et sa liste de comptes ne contient
-   aucun compte hors démo. Sinon, ne rien lancer. **C'est la seule protection contre une erreur de compte avant le
-   rattachement** : le programme ne vérifie l'identité du compte qu'une fois rattaché.
+   aucun compte hors démo. Sinon, ne rien lancer. **Ce contrôle reste
+   obligatoire** : avant le rattachement, le programme ne compare que le dernier compte écrit dans le fichier de
+   réglages du terminal. Il ne voit pas un compte présent dans la liste sans être connecté.
 
 ## Lancement
 

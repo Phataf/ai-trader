@@ -31,8 +31,9 @@ pas sans un nouvel accord.
 - [ ] Le propriétaire ouvre lui-même le compte A dans ce terminal (le mot de passe est tapé dans MetaTrader, jamais dans
       Python ni dans un fichier).
 - [ ] Contrôle à l'écran par le propriétaire : le terminal affiche le compte de démo A, et sa liste de comptes ne
-      contient aucun compte hors démo. Sinon, ne rien lancer. **C'est la seule protection contre une erreur de compte
-      avant le rattachement** : le programme ne vérifie l'identité du compte qu'une fois rattaché.
+      contient aucun compte hors démo. Sinon, ne rien lancer. **Ce contrôle reste
+      obligatoire** : avant le rattachement, le programme ne compare que le dernier compte écrit dans le fichier de
+      réglages du terminal. Il ne voit pas un compte présent dans la liste sans être connecté.
 - [ ] **Algo Trading coupé** (bouton de la barre d'outils, gris).
 - [ ] Outils > Options > Expert Advisors : **« Désactiver le trading automatique via l'API Python externe » coché**.
 - [ ] Aucun programme (EA, script, indicateur tiers) chargé sur un graphique. L'API ne le voit pas : c'est au
@@ -73,6 +74,12 @@ uv run python -m traderia.mt5.observation_launch
   chaque contrôle. Si le terminal s'est fermé juste avant l'appel, `initialize` en relance un au même chemin : le
   lanceur s'arrête sur `UNEXPECTED_LAUNCH` et se détache, sans fermer ce terminal. Deux instances au même chemin :
   `TERMINAL_NOT_UNIQUE`, avant tout appel.
+- Juste avant `initialize`, il compare le dernier compte écrit dans `Config\common.ini` du terminal désigné à l'entrée de
+  `accounts.yaml`. Autre compte : `LAST_ACCOUNT_MISMATCH` ; fichier qui ne permet pas de le dire :
+  `LAST_ACCOUNT_UNREADABLE`. Aucun appel n'est alors fait, et le motif ne cite aucune valeur. Il n'ouvre aucun autre
+  fichier de terminal, ne liste aucun dossier et n'écrit rien. Un terminal lancé sans `/portable` écrit ses réglages
+  ailleurs : ce fichier est alors ancien, et le refus ne vient qu'après le rattachement
+  (`TERMINAL_NOT_PORTABLE`). Le contrôle à l'écran par le propriétaire reste dû.
 
 ## E. Après la lecture
 
