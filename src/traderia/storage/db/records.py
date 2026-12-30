@@ -16,8 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
@@ -71,6 +71,19 @@ class RecordIntegrityError(RecordError):
 class Stored:
     duplicate: bool
     payload_sha256: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DamagedClose:
+    """Une fermeture signée dont le texte a changé, ou ne se lit plus : rien ne dit quelle position elle vise. Ses
+    colonnes se lisent encore ; son état se lit au journal des commandes, par son numéro."""
+
+    command_id: UUID
+    account_ref: str
+    symbol: str
+    expires_at: datetime
+    # texte intact que le contrat refuse : ``position_closes`` ne le rend que pour la position qu'il nomme
+    only_from_its_position: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -564,7 +577,7 @@ class ContractStore:
 
     def position_closes(
         self, account_ref: str, position_ticket: int, *, connection: Connection
-    ) -> tuple[ManagementCommand, ...]:
+    ) -> tuple[ManagementCommand | DamagedClose, ...]:
         """Toutes les fermetures, complètes ou partielles, signées pour cette position, dans l'ordre de leur date
         signée, quel qu'en soit le motif. Aucune limite : cette date vient d'une horloge qui peut reculer, et une
         fermeture sans issue sortirait d'une liste bornée. Le ticket se lit dans le contenu signé, revérifié contre son
@@ -574,6 +587,10 @@ class ContractStore:
         une demande faite sous l'ancien ticket trouve la fermeture signée sous le nouveau. Si le numéro donné n'est pas
         l'identifiant de la position cherchée, l'appelant écarte celles d'un autre ticket.
 
+        **Une ligne abîmée n'arrête pas la lecture des autres** (``DamagedClose``). Elle est rendue pour toute position
+        du compte : elle vise peut-être celle-ci, et l'appelant en juge. La base compare chaque texte à son empreinte,
+        puis essaie de le lire avant d'y chercher un numéro : une conversion directe échouerait pour tout le compte.
+
         Prend d'abord un verrou consultatif par compte et ticket, tenu jusqu'à la fin de la transaction fournie : deux
         appelants qui lisent puis écrivent une fermeture du même ticket passent l'un après l'autre, et le second lit ce
         que le premier a validé (instruction distincte du verrou, sous ``READ COMMITTED``)."""
@@ -581,16 +598,41 @@ class ContractStore:
         connection.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": key})
         rows = connection.execute(
             text(
-                "SELECT payload, payload_sha256 FROM tia.management_commands "
-                "WHERE account_ref = :a AND action IN ('CLOSE', 'PARTIAL_CLOSE') "
-                "AND (payload::jsonb ->> 'position_ticket')::bigint = ANY (ARRAY("
+                "SELECT command_id, symbol, expires_at, payload, payload_sha256, ticket FROM ("
+                "SELECT command_id, symbol, created_at, expires_at, payload, payload_sha256, "
+                "encode(sha256(convert_to(payload, 'UTF8')), 'hex') = payload_sha256 AS unchanged, "
+                "CASE WHEN pg_input_is_valid(payload, 'jsonb') "
+                "THEN CASE WHEN pg_input_is_valid(payload::jsonb ->> 'position_ticket', 'bigint') "
+                "THEN (payload::jsonb ->> 'position_ticket')::bigint END END AS ticket "
+                "FROM tia.management_commands WHERE account_ref = :a AND action IN ('CLOSE', 'PARTIAL_CLOSE')"
+                ") AS closes WHERE unchanged IS NOT TRUE OR ticket IS NULL OR ticket = ANY (ARRAY("
                 "SELECT CAST(:t AS bigint) UNION SELECT position_ticket FROM tia.position_tickets "
                 "WHERE account_ref = :a AND position_identifier = :t)) "
                 "ORDER BY created_at, command_id"
             ),
             {"a": account_ref, "t": position_ticket},
         ).all()
-        return tuple(_load(ManagementCommand, row.payload, row.payload_sha256, "management_commands") for row in rows)
+        return tuple(_close(row, account_ref) for row in rows)
+
+    def damaged_closes(self, account_ref: str) -> tuple[DamagedClose, ...]:
+        """Toutes les fermetures abîmées du compte, sans demander de fermeture. Chacune se juge comme dans
+        ``position_closes`` : une seule règle, donc une seule réponse. Un texte intact que le contrat refuse y est donc
+        aussi, alors qu'une fermeture demandée pour une autre position ne le rend pas. Relit toutes les fermetures du
+        compte : à demander rarement."""
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT command_id, symbol, expires_at, payload, payload_sha256, "
+                    "CASE WHEN pg_input_is_valid(payload, 'jsonb') "
+                    "THEN CASE WHEN pg_input_is_valid(payload::jsonb ->> 'position_ticket', 'bigint') "
+                    "THEN (payload::jsonb ->> 'position_ticket')::bigint END END AS ticket "
+                    "FROM tia.management_commands WHERE account_ref = :a AND action IN ('CLOSE', 'PARTIAL_CLOSE') "
+                    "ORDER BY created_at, command_id"
+                ),
+                {"a": account_ref},
+            ).all()
+        read = (_close(row, account_ref) for row in rows)
+        return tuple(one for one in read if isinstance(one, DamagedClose))
 
     def cancellations(self, account_ref: str) -> tuple[ManagementCommand, ...]:
         """Toutes les annulations d'ordres en attente signées pour ce compte, dans l'ordre de leur date signée."""
@@ -724,3 +766,19 @@ def _load[T: ContractModel](cls: type[T], payload: str, sha: str, table: str) ->
     if payload_of(model)[1] != sha:
         raise RecordIntegrityError(f"{table} : contenu non canonique")
     return model
+
+
+def _close(row: Any, account_ref: str) -> ManagementCommand | DamagedClose:
+    """Un texte illisible, changé, refusé par le contrat ou sans numéro de position lisible en base donne la même
+    réponse : seules ses colonnes comptent."""
+    if row.ticket is not None:
+        with suppress(RecordIntegrityError, ValueError):  # ``ValidationError`` et ``JSONDecodeError`` en sont
+            return _load(ManagementCommand, row.payload, row.payload_sha256, "management_commands")
+    unchanged = hashlib.sha256(row.payload.encode("utf-8")).hexdigest() == row.payload_sha256
+    return DamagedClose(
+        command_id=UUID(str(row.command_id)),
+        account_ref=account_ref,
+        symbol=row.symbol,
+        expires_at=row.expires_at,
+        only_from_its_position=unchanged and row.ticket is not None,
+    )

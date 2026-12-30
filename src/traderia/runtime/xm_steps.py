@@ -23,7 +23,7 @@ from typing import Protocol
 
 from traderia.control_service.loop import DueExit, Intake
 from traderia.control_service.unproven_outcomes import UnprovenOutcomes
-from traderia.control_service.xm_loop import ExitAct, Left, XmState
+from traderia.control_service.xm_loop import ExitAct, Left, OrdersOnly, XmState
 from traderia.mt5.dispatch import TRANSITIONS
 from traderia.mt5.missing_numbers import NumberSearch
 from traderia.mt5.xm_settling import OutcomesRead
@@ -178,8 +178,10 @@ class XmAccountSteps:
             self._parts.numberless.read("ENTRY" for _ in found.left)
         return found.whole
 
-    def due_exits(self) -> tuple[DueExit, ...] | None:
-        return self._parts.exits.due()
+    def due_exits(self) -> tuple[DueExit, ...] | OrdersOnly | None:
+        due = self._parts.exits.due()
+        orders = self._parts.exits.due_orders() if due is None else ()
+        return OrdersOnly(orders=orders) if orders else due
 
     def act_on_exit(self, due: DueExit) -> ExitAct:
         return self._parts.exits.act(due)

@@ -33,6 +33,9 @@ continuent. Un arrêt brutal (``KeyboardInterrupt``) n'est jamais retenu.
 ont été relues, les sorties nouvelles décidées, et chaque sortie due essayée ou retenue pour une cause qui n'est pas
 une panne de notre côté. Une réconciliation en échec n'y change rien si aucune sortie ne l'attend.
 
+**Carnet des sorties illisible** : les fermetures restent retenues, et les sorties ne sont pas examinées. Une annulation
+ne vient pas de ce carnet : elle part quand même (``OrdersOnly``).
+
 **Durées entre deux étapes** : comptées sur l'horloge sans recul. Une horloge remise à l'heure ne suspend ni le
 balayage, ni l'intégrité.
 
@@ -158,6 +161,13 @@ _FREES: Final = frozenset({XmStep.DOUBTS, XmStep.OUTCOMES, XmStep.INTEGRITY})
 """Après ces étapes, une sortie qui attendait est réessayée : la cause a pu tomber, ou du temps a passé."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OrdersOnly:
+    """Carnet des sorties non relu : aucune fermeture n'est connue, et seules ces annulations peuvent partir."""
+
+    orders: tuple[DueExit, ...]
+
+
 class HoldReason(StrEnum):
     GATEWAY_CLOSED = "GATEWAY_CLOSED"
     POSITIONS_UNREAD = "POSITIONS_UNREAD"
@@ -255,8 +265,8 @@ class XmSteps(Protocol):
         pas un échec : seule une lecture impossible en est un."""
         ...
 
-    def due_exits(self) -> tuple[DueExit, ...] | None:
-        """``None`` : illisibles."""
+    def due_exits(self) -> tuple[DueExit, ...] | OrdersOnly | None:
+        """``None`` ou ``OrdersOnly`` : fermetures illisibles."""
         ...
 
     def act_on_exit(self, due: DueExit) -> ExitAct:
@@ -523,10 +533,12 @@ class XmAccountLoop:
         self._leave(current, again=step in _FREES)
 
     def _leave(self, current: _Pass, *, again: bool = False) -> None:
-        due = self._told(current, XmStep.EXITS, self._steps.due_exits)
-        if due is None:
+        found = self._told(current, XmStep.EXITS, self._steps.due_exits)
+        if not isinstance(found, tuple):  # carnet non relu : une fermeture peut manquer
             current.failed.add(XmStep.EXITS)
+        if found is None:
             return
+        due = found.orders if isinstance(found, OrdersOnly) else found
         current.waiting.intersection_update(due)
         current.blocked.intersection_update(due)
         current.held.clear()
@@ -706,6 +718,7 @@ __all__ = [
     "Left",
     "LoopEndedError",
     "LoopView",
+    "OrdersOnly",
     "ServiceHaltError",
     "TerminalLostError",
     "XmAccountLoop",

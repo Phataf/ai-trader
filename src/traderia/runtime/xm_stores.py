@@ -32,6 +32,7 @@ from traderia.mt5.reconcile import OutstandingBook
 from traderia.storage.audit import AuditLog
 from traderia.storage.db.budget import ConnectorLease
 from traderia.storage.db.command_journal import PgCommandJournal, PgCommandStates, load_command_journal_settings
+from traderia.storage.db.lost_closes import STREAM, PgLostCloses
 from traderia.storage.db.position_numbers import PgRecordedNumbers
 from traderia.storage.db.records import ContractStore
 from traderia.storage.db.settings import DatabaseSettings
@@ -70,9 +71,7 @@ def control_side(
     ref = account.account_ref
     if ref not in stop_accounts:
         raise ValueError("ce compte manque parmi ceux de l'arrêt d'urgence")
-    audit = AuditLog(
-        PgChainedStream(engine, "audit_events", "services.audit", retries=SERVICE_RETRIES), clock, actor="control"
-    )
+    audit = AuditLog(PgChainedStream(engine, "audit_events", STREAM, retries=SERVICE_RETRIES), clock, actor="control")
     binding = AccountBinding(
         account_ref=ref,
         mode=TradingMode.DEMO,
@@ -99,6 +98,8 @@ def control_side(
         issuer=issuer,
         outstanding=OutstandingBook(audit),
         stop_copy=KillSwitchCopy(engine, kill_switch, stop_accounts),
+        damaged_closes=ContractStore(engine).damaged_closes,
+        lost_closes=PgLostCloses(engine),
     )
 
 

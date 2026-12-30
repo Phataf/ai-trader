@@ -33,6 +33,11 @@ si l'avis n'est pas ``ISSUE``.
   les autres sorties avant de la lever.
 - **Pourquoi elle attend** : chaque essai le dit à l'alerte (``exit_alerts``), si la composition en donne une. Aucune
   décision n'en dépend.
+- **La réserve des lectures** (``due_reads``, ADR 0024, amendement 2) s'ouvre de la première lecture à la signature. Une
+  sortie que son délai ou une réponse attendue empêche de signer **ne lit rien** : le journal des commandes suffit à le
+  dire. Une position absente de la lecture de ce passage ne se relit pas non plus. Sans la place de toute une
+  fermeture, ou sans le bail prouvé, rien ne se lit, et la sortie garde son tour.
+  L'envoi ouvre ensuite son propre bloc, sur la commande signée.
 - **``True`` ne dit pas que la sortie est faite** : seulement que ce pas a suivi l'avis. Une fermeture qui attend, ou
   qui revient refusée ou annulée, reste due au carnet ; la boucle le relit et ne se dit pas saine.
 
@@ -49,6 +54,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Final, Protocol
 from uuid import UUID
 
@@ -66,7 +72,7 @@ from traderia.control.exits import (
     ReadCommand,
     next_step,
 )
-from traderia.control.position_identity import AmbiguousPositionError, PositionNumbers, numbers_of, the_one
+from traderia.control.position_identity import AmbiguousPositionError, PositionNumbers, is_present, numbers_of, the_one
 from traderia.control_service.exit_alerts import ExitAlerts, WaitCause
 from traderia.control_service.exit_recovery import ExitRecovery
 from traderia.control_service.loop import DueExit
@@ -82,6 +88,8 @@ from traderia.runtime.broker import _READ_ERRORS
 from traderia.storage.db.budget import SharedBudgetUnavailableError
 from traderia.storage.db.command_journal import CommandJournalError, _sqlstate
 from traderia.storage.db.records import RecordIntegrityError
+
+from .exit_turns import DueReads
 
 _log = get_logger(__name__)
 
@@ -129,6 +137,25 @@ def broker_cause(error: Exception) -> WaitCause:
     return WaitCause.QUOTA_BUSY if isinstance(error, QuotaBusyError) else WaitCause.BROKER_DOWN
 
 
+def positions_to_come(orders: Iterable[BrokerOrder], unknown: Mapping[int, UnknownOrder]) -> frozenset[int]:
+    """Les numéros d'ordres en attente qui seront ceux de leurs positions. ``unknown`` : vus, mais pas compris."""
+    later = {ticket for ticket, why in unknown.items() if why in _WILL_BE_POSITIONS}
+    return frozenset(order.ticket for order in orders) | later
+
+
+class _Once:
+    """L'état d'une commande, lu une seule fois par essai : seul ce fil le change, et pas pendant l'essai."""
+
+    def __init__(self, read: ReadCommand) -> None:
+        self._read = read
+        self._known: dict[UUID, CommandReading | None] = {}
+
+    def __call__(self, command_id: UUID) -> CommandReading | None:
+        if command_id not in self._known:
+            self._known[command_id] = self._read(command_id)
+        return self._known[command_id]
+
+
 class ExitBroker(Protocol):
     def positions(
         self, *, symbol: str | None = None, magic: int | None = None, comment: str | None = None
@@ -171,6 +198,10 @@ class BookNoter:
         book = self._recovery.book
         return frozenset() if book is None else book.may_be(account_ref, position, read)
 
+    def aimed_at(self, account_ref: str, command_id: UUID) -> frozenset[int]:
+        book = self._recovery.book
+        return frozenset() if book is None else book.aimed_at(account_ref, command_id)
+
 
 class SignedExitSender:
     """``act_on_exit`` de la boucle : une sortie due, une lecture, un avis, au plus une commande signée."""
@@ -192,6 +223,7 @@ class SignedExitSender:
         under_the_stop: Callable[[], ExitIssuing | None] | None = None,
         lease_ready: Callable[[], bool] | None = None,
         brief: Callable[[], AbstractContextManager[None]] = nullcontext,
+        due_reads: DueReads | None = None,
     ) -> None:
         """``room`` : ``SendQuota.room``, une place est libre dans le quota. Faux : rien ne se signe, donc aucun échec
         ne compte, et la sortie repart au passage où une place se libère.
@@ -202,8 +234,10 @@ class SignedExitSender:
         ``lease_ready`` : ``LeaseInHand.ready``, le bail est prouvé assez récemment pour lire et pour qu'une commande
         parte. Absent, un passage trop long signe une fermeture qui ne part pas.
 
-        ``brief`` : ``QuotaPatience.brief``, exigé d'un vrai terminal. Absent, un quota plein ferait dormir la fermeture
-        jusqu'à une minute, pour la seule liste des ordres."""
+        ``brief`` : ``QuotaPatience.brief``, exigé d'un vrai terminal, un bloc par lecture. Absent, un quota plein
+        ferait dormir la fermeture, et toutes les autres, jusqu'à une minute.
+
+        ``due_reads`` : exigé d'un vrai terminal. Absent, chaque sortie due relit le compte, dans la part ordinaire."""
         self._ref = account_ref
         self._recovery = recovery
         self._broker = broker
@@ -218,6 +252,7 @@ class SignedExitSender:
         self._under_the_stop = under_the_stop
         self._lease_ready = lease_ready
         self._brief = brief
+        self._due_reads = due_reads
 
     def act(self, due: DueExit) -> bool:
         """``False`` : rien n'a été signé alors qu'il le fallait peut-être ; la sortie reste due."""
@@ -250,13 +285,45 @@ class SignedExitSender:
         )
         if duty is None:
             return True, WaitCause.OTHER
-        targets = self._no_lease() or self._targets()
-        return (False, targets) if isinstance(targets, WaitCause) else self._follow(book, duty, targets)
+        read = _Once(self._read)
+        found: _Try | ManagementCommand
+        if self._due_reads is None:
+            late = self._no_lease()
+            found = self._chosen(book, duty, read) if late is None else (False, late)
+        else:
+            waits = self._not_yet(book, duty, read, self._due_reads)
+            if waits is not None:
+                return waits
+            with self._due_reads.opened(duty):
+                found = self._chosen(book, duty, read)
+        return self._sent(found) if isinstance(found, ManagementCommand) else found
 
-    def _follow(self, book: ExitBook, duty: ExitDuty, targets: _Targets) -> _Try:
-        """Suit l'avis sur cette lecture ; signe et envoie au plus une fermeture."""
+    def _not_yet(self, book: ExitBook, duty: ExitDuty, read: ReadCommand, reads: DueReads) -> _Try | None:
+        """Pourquoi rien ne peut se signer, dit sans lire le courtier ; ``None`` : il faut lire. L'avis se demande ici
+        comme si la position était toujours là : aucune lecture ne lui ferait signer davantage. Si la lecture de ce
+        passage, prouvée, ne la montre plus, elle n'y est plus : sa fin s'écrit après deux lectures, et la relire ici
+        prendrait deux lectures par passage pour rien. Un ticket changé n'est pas une absence : l'identifiant décide."""
+        ticket, seen = duty.position_ticket, reads.seen()
+        gone = seen is not None and not is_present(duty.numbers, frozenset(), seen, duty.position_identifier)
+        held = frozenset[int]() if gone else frozenset({ticket})
+        step = self._advised(duty, PositionsReading(at=self._clock.now(), tickets=held), read, before_reading=True)
+        if step is ExitStep.ISSUE:
+            unready = self._no_room(partial(reads.room, duty), ticket) or self._no_lease()  # le bail en dernier
+            return None if unready is None else (False, unready)
+        if isinstance(step, WaitCause):
+            return step is WaitCause.NEXT_TRY, step
+        doubtful = book.doubtful(self._ref, ticket, seen or (), identifier=duty.position_identifier)
+        return True, WaitCause.POSITION_DOUBT if doubtful else WaitCause.PREVIOUS_UNSETTLED
+
+    def _chosen(self, book: ExitBook, duty: ExitDuty, read: ReadCommand) -> _Try | ManagementCommand:
+        """Toutes les lectures d'avant la signature, et la signature."""
+        targets = self._targets()
+        return (False, targets) if isinstance(targets, WaitCause) else self._follow(book, duty, targets, read)
+
+    def _follow(self, book: ExitBook, duty: ExitDuty, targets: _Targets, read: ReadCommand) -> _Try | ManagementCommand:
+        """Suit l'avis sur cette lecture ; signe au plus une fermeture."""
         ticket = duty.position_ticket
-        step = self._advised(duty, targets)
+        step = self._advised(duty, targets.reading, read)
         if isinstance(step, WaitCause) and step is not WaitCause.NEXT_TRY:
             return False, step
         numbers = targets.reading.numbers
@@ -275,17 +342,20 @@ class SignedExitSender:
             return False, WaitCause.POSITION_DOUBT
         return (False, WaitCause.OTHER) if held is None else self._closed(book, duty, held, targets)
 
-    def _advised(self, duty: ExitDuty, targets: _Targets) -> ExitStep | WaitCause:
+    def _advised(
+        self, duty: ExitDuty, positions: PositionsReading, read: ReadCommand, *, before_reading: bool = False
+    ) -> ExitStep | WaitCause:
         """L'avis du suivi ; une cause d'attente si une commande précédente est illisible, ou si la dernière n'est pas
-        partie et que la suivante attend son heure : rien ne se signe."""
+        partie et que la suivante attend son heure : rien ne se signe. ``before_reading`` : un avis de signer se
+        redemandera après la lecture, et son alerte se dit alors."""
         seen: list[CommandReading | None] = []
 
-        def read(command_id: UUID) -> CommandReading | None:
-            seen.append(self._read(command_id))
+        def noted(command_id: UUID) -> CommandReading | None:
+            seen.append(read(command_id))
             return seen[-1]
 
         try:
-            advice = next_step(duty, positions=targets.reading, read=read, now=self._clock.now())
+            advice = next_step(duty, positions=positions, read=noted, now=self._clock.now())
         except CommandJournalError as error:
             _log.critical(
                 "runtime.exit_command_unread",
@@ -294,7 +364,7 @@ class SignedExitSender:
                 error_type=type(error).__name__,
             )
             return _base_cause(error)
-        if advice.alert:
+        if advice.alert and not (before_reading and advice.step is ExitStep.ISSUE):
             _log.critical(
                 "runtime.exit_advice_alert",
                 account_ref=self._ref,
@@ -305,8 +375,10 @@ class SignedExitSender:
         waiting = advice.step is ExitStep.WAIT and bool(seen)
         return WaitCause.NEXT_TRY if waiting and (last is None or last.status in _NEVER_LEFT) else advice.step
 
-    def _closed(self, book: ExitBook, duty: ExitDuty, held: BrokerPosition, targets: _Targets) -> _Try:
-        """Demande, signe et envoie une fermeture entière de cette position ; ``False`` si rien n'a été signé."""
+    def _closed(
+        self, book: ExitBook, duty: ExitDuty, held: BrokerPosition, targets: _Targets
+    ) -> _Try | ManagementCommand:
+        """Une fermeture entière de cette position, signée ; ``False`` et sa raison si rien n'a été signé."""
         reasons = book.reasons(self._ref, duty.position_ticket, identifier=duty.position_identifier)
         others = [r for r in reasons if r is not ManagementReason.KILL_SWITCH]
         request = ExitRequest(
@@ -320,6 +392,9 @@ class SignedExitSender:
             unsettled = command is WaitCause.PREVIOUS_UNSETTLED
             doubt = unsettled and book.may_be(self._ref, numbers_of(held), targets.reading.numbers)
             return False, WaitCause.POSITION_DOUBT if doubt else command
+        return command
+
+    def _sent(self, command: ManagementCommand) -> _Try:
         status = self._send(command)
         if isinstance(status, WaitCause):  # refusée chez nous, ou marché fermé (``xm_sending``)
             return False, status
@@ -345,15 +420,15 @@ class SignedExitSender:
             return broker_cause(error)
         return None if ready else WaitCause.NO_PRICE
 
-    def _no_room(self, held: BrokerPosition) -> WaitCause | None:
+    def _no_room(self, room: Callable[[], bool] | None, position_ticket: int) -> WaitCause | None:
         """``None`` : une place est libre, ou personne ne le demande ici."""
         try:
-            free = self._room is None or self._room()
+            free = room is None or room()
         except _READ_ERRORS as error:
             _log.warning(
                 "runtime.exit_room_unread",
                 account_ref=self._ref,
-                position_ticket=held.ticket,
+                position_ticket=position_ticket,
                 error_type=type(error).__name__,
             )
             return broker_cause(error)
@@ -363,7 +438,8 @@ class SignedExitSender:
         """Une lecture : positions, puis ordres en attente ; son début vaut ``positions_as_of``."""
         started = self._clock.now()
         try:
-            positions = self._broker.positions()
+            with self._brief():
+                positions = self._broker.positions()
             orders, waiting = self._pending()
         except _READ_ERRORS as error:
             _log.warning("runtime.exit_target_unread", account_ref=self._ref, error_type=type(error).__name__)
@@ -389,11 +465,10 @@ class SignedExitSender:
             orders = ()
             if isinstance(error, UnknownOrdersError):
                 orders, unknown = error.readable, error.unknown
-        later = {ticket for ticket, why in unknown.items() if why in _WILL_BE_POSITIONS}
-        return orders, frozenset(order.ticket for order in orders) | later
+        return orders, positions_to_come(orders, unknown)
 
     def _signed(self, request: ExitRequest, targets: _Targets, held: BrokerPosition) -> ManagementCommand | WaitCause:
-        unready = self._no_price(held) or self._no_room(held)
+        unready = self._no_price(held) or self._no_room(self._room, held.ticket)
         if unready is not None:
             return unready
         emergency = self._under_the_stop if request.reason is ManagementReason.KILL_SWITCH else None
@@ -402,7 +477,8 @@ class SignedExitSender:
             _log.critical("runtime.exit_waits_for_the_stop", account_ref=self._ref, position_ticket=held.ticket)
             return WaitCause.OTHER
         try:
-            spec = self._spec(held.symbol)  # absente : l'émetteur refuse
+            with self._brief():
+                spec = self._spec(held.symbol)  # absente : l'émetteur refuse
             return self._no_lease() or issuer.issue(  # le bail en dernier : ce qui précède a pu durer
                 request,
                 positions=targets.positions,
@@ -439,4 +515,4 @@ class _Targets:
     waiting: frozenset[int]  # numéros d'ordres en attente, qui seront ceux de leurs positions
 
 
-__all__ = ["BookNoter", "ExitBroker", "ExitIssuing", "SignedExitSender"]
+__all__ = ["BookNoter", "ExitBroker", "ExitIssuing", "SignedExitSender", "positions_to_come"]

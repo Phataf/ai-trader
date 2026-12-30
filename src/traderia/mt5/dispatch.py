@@ -70,6 +70,7 @@ type Refusal = tuple[CommandStatus | None, str]  # état de refus et motif ; Non
 
 _LATE: Final = "échéance dépassée"
 _CALLING: Final = "appel au terminal"
+_VOLUME_LOST: Final = "volume signé perdu, non comparé"
 
 REFUSAL_CODE: Final = re.compile(r"[A-Z][A-Z_]{2,39}")
 """Forme d'un code de refus fixe : ni chiffre, ni espace, donc jamais une valeur lue."""
@@ -310,6 +311,19 @@ class Dispatcher:
             return status
         return self._move(command, status, after, f"réconciliation : {seen.value}")
 
+    def settle_without_text(self, command_id: UUID, found: ReconcileResult, signed_volume_lost: bool) -> CommandStatus:
+        """``settle`` pour une **fermeture** dont le texte signé ne se lit plus : son numéro suffit, et rien d'autre de
+        la commande ne sert à écrire. ``signed_volume_lost`` : le volume signé n'a pas pu être comparé, et l'issue
+        écrite le dit (ADR 0045, amendement 1)."""
+        status = self._without_outcome(command_id)
+        after = settled_status(found)
+        if after is status:
+            return status
+        check_transition(status, after)
+        note = f" ; {_VOLUME_LOST}" if signed_volume_lost else ""
+        self._journal.move(command_id, status, after, f"réconciliation : {found.status.value}{note}")
+        return after
+
     def apply(self, command: Command, settlement: Settlement) -> CommandStatus:
         """Applique à une commande ``UNKNOWN`` la lecture qui suit un stop déplacé ou une annulation."""
         status = self._unknown(command)
@@ -318,7 +332,10 @@ class Dispatcher:
         return self._move(command, status, settlement.status, settlement.reason)
 
     def _unknown(self, command: Command) -> CommandStatus:
-        status = self._journal.status(command.command_id)
+        return self._without_outcome(command.command_id)
+
+    def _without_outcome(self, command_id: UUID) -> CommandStatus:
+        status = self._journal.status(command_id)
         if status is not CommandStatus.UNKNOWN:
             raise TransitionError(f"seule une commande UNKNOWN se réconcilie (état : {status})")
         return status

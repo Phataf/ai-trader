@@ -29,6 +29,10 @@ travail d'un compte ; il ne borne aucune durée : si le fil qui le tient est sus
 change, elle ne compte pas pour une preuve d'absence) ; une sortie décidée pour un compte non attendu n'est pas écrite
 (journal critique) : absente du carnet, elle ne part pas non plus.
 
+**Lignes ignorées à la relecture.** Le carnet ne juge que les lignes des comptes attendus. Une ligne arrivée après la
+fin de sa sortie ne le rend pas illisible (``ExitBook``) : elle se dit, critique, à chaque relecture réussie
+(``exit_journal_line_ignored``).
+
 **Écriture à issue inconnue.** Une écriture qui lève a pu aboutir. L'événement est gardé et repris **tel quel**, avec
 son ``event_id``, au prochain passage du compte : le journal rend alors son numéro sans rien ajouter, et aucun second
 événement n'est créé. Tant qu'une ouverture n'est pas confirmée, ``exits_due`` rend ``None`` pour ce compte (aucune
@@ -164,7 +168,7 @@ class ExitRecovery:
         illisible : tout reste en ``REBUILDING``, et les sorties décidées entre-temps continuent de s'écrire."""
         if self._book is not None:
             return True
-        book = ExitBook(self._store)
+        book = ExitBook(self._store, accounts=self._accounts)
         try:
             book.read_journal()
         except ExitBookError as error:
@@ -184,6 +188,15 @@ class ExitRecovery:
             self._early_unconfirmed.clear()
             self._switched_after = last
             self._book = book
+        for line in book.ignored:
+            _log.critical(
+                "exit_journal_line_ignored",
+                account_ref=line.event.account_ref,
+                position_ticket=line.event.position_ticket,
+                line=line.number,
+                kind=type(line.event).__name__,
+                why=line.why,
+            )
         _log.info("exit_journal_rebuilt", open_exits=len(book.open_duties()))
         return True
 

@@ -24,6 +24,11 @@ ne passe pas par une intention : le contrat interdit toute décision de risque o
   identifiant, puis sous chaque ticket qu'elle a porté : quand le courtier a changé son ticket, la base retient la
   paire, dans la même transaction. Le carnet y ajoute les numéros d'une position disparue qui est peut-être celle-ci
   (``DoubtingNoter``) : il ne peut que faire refuser, jamais faire signer ;
+- **une fermeture signée dont le texte est abîmé en base** ne retient que les positions qu'elle peut viser. Finie au
+  journal des commandes, elle ne retient rien. Sinon, une position part seulement si la ligne vise autre chose : une
+  autre position d'après le carnet ou, si le carnet ne la connaît pas, un autre symbole. Dans le doute, rien ne se
+  signe. L'alerte nomme la commande, et ``damaged`` ferme les entrées tant qu'une ligne reste abîmée. La même règle dit
+  quelles positions ouvertes elle retient (``held_by_damage``) : l'alerte et le refus ne peuvent pas se contredire ;
 - tout autre cas est refusé **avant la signature**, sous un code fermé (``ExitRefusal``), et la sortie reste due.
 
 La commande est signée par la clé active du même trousseau que les entrées (ADR 0023 : aucune clé nouvelle), vit
@@ -74,7 +79,7 @@ from traderia.core.ports import BrokerOrder, BrokerPosition
 from traderia.core.signing import SignatureError
 from traderia.observability.logging import get_logger
 from traderia.storage.audit import AuditLog
-from traderia.storage.db.records import ContractStore
+from traderia.storage.db.records import ContractStore, DamagedClose
 
 _log = get_logger(__name__)
 
@@ -97,6 +102,7 @@ _UNDER_THE_STOP: Final = frozenset({_A.CLOSE, _A.CANCEL_PENDING})
 """Ce que le motif ``KILL_SWITCH`` signe, avec l'arrêt copié en base."""
 
 _CLOSES: Final = frozenset({_A.CLOSE, _A.PARTIAL_CLOSE})
+_PERHAPS_SENT: Final = frozenset({CommandStatus.SENDING, CommandStatus.SENT, CommandStatus.UNKNOWN})
 
 
 class ExitRefusal(StrEnum):
@@ -149,6 +155,13 @@ class DoubtingNoter(ExitNoter, Protocol):
     def may_be(
         self, account_ref: str, position: PositionNumbers, read: Iterable[PositionNumbers]
     ) -> frozenset[int]: ...
+
+
+@runtime_checkable
+class KnowingNoter(ExitNoter, Protocol):
+    """Un carnet qui dit aussi pour quelle position une commande a été notée (``ExitBook.aimed_at``)."""
+
+    def aimed_at(self, account_ref: str, command_id: UUID) -> frozenset[int]: ...
 
 
 @runtime_checkable
@@ -299,6 +312,15 @@ class CitingIssuer:
         )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Signed:
+    """Ce que la base garde de déjà signé pour une position."""
+
+    closes: tuple[ManagementCommand, ...]  # les siennes, dans l'ordre de leur date signée
+    damaged: tuple[DamagedClose, ...]  # celles du compte dont le texte ne dit plus la position
+    sought: frozenset[int]  # tous ses numéros
+
+
 def _target_ids(request: ExitRequest) -> dict[str, int]:
     tickets = {"position_ticket": request.position_ticket, "order_ticket": request.order_ticket}
     return {name: ticket for name, ticket in tickets.items() if ticket is not None}
@@ -324,11 +346,51 @@ class ExitIssuer:
         self._audit = audit
         self._book = book
         self._told_shared: set[tuple[str, PositionNumbers]] = set()
+        self._damaged: dict[UUID, DamagedClose] = {}
+        self._looked = False
         self._read = read
         self._keyring = keyring
         self._binding = binding
         self._settings = settings
         self._command_id_factory = command_id_factory
+
+    @property
+    def damaged(self) -> frozenset[UUID]:
+        """Fermetures signées abîmées en base, à la dernière lecture. Aucune entrée ne doit partir."""
+        return frozenset(self._damaged)
+
+    def look(self, damaged: Iterable[DamagedClose]) -> None:
+        """Ce que la base dit sans qu'une fermeture soit demandée (``ContractStore.damaged_closes``). La première fois,
+        la fin s'écrit même si rien n'est abîmé : une réparation faite pendant l'arrêt n'a été vue par personne, et
+        l'alerte du programme précédent durerait sans fin."""
+        found = {one.command_id: one for one in damaged}
+        if not (found or self._damaged or self._looked):
+            _log.info("management_command_record_restored", account_ref=self._binding.account_ref)
+        self._looked = True
+        self._tell_damaged(self._binding.account_ref, found)
+
+    def held_by_damage(self, positions: Iterable[BrokerPosition]) -> frozenset[int]:
+        """Les tickets, parmi ces positions lues, qu'aucune fermeture ne peut quitter : une fermeture abîmée et sans
+        issue vise peut-être chacun. Jamais envoyée, elle ne retient rien ici : elle expire en une minute au plus."""
+        unsettled = [one for one in self._damaged.values() if self._without_outcome(one)]
+        if not unsettled:
+            return frozenset()
+        read = tuple(positions)
+        numbers = frozenset(numbers_of(one) for one in read)
+        held = set[int]()
+        for one in read:
+            mine = numbers_of(one)
+            sought = frozenset({mine.ticket, mine.identifier})
+            if isinstance(self._book, DoubtingNoter):
+                sought |= self._book.may_be(self._binding.account_ref, mine, numbers)
+            if any(not self._elsewhere(close, sought, one.symbol) for close in unsettled):
+                held.add(one.ticket)
+        return frozenset(held)
+
+    def _without_outcome(self, close: DamagedClose) -> bool:
+        """Envoyée peut-être, ou d'un état que le journal ne dit pas. Une lecture en échec lève : rien ne se conclut."""
+        outcome = self._read(close.command_id)
+        return outcome is None or outcome.status in _PERHAPS_SENT
 
     def issue(
         self,
@@ -350,7 +412,8 @@ class ExitIssuer:
                     tickets=frozenset(p.ticket for p in positions),
                     numbers=frozenset(numbers_of(p) for p in positions),
                 )
-                self._check_previous(request, reading, now=now, connection=tx)
+                symbol = next((p.symbol for p in positions if p.ticket == request.position_ticket), None)
+                self._check_previous(request, reading, symbol=symbol, now=now, connection=tx)
                 command = assemble_exit_command(
                     request,
                     positions=positions,
@@ -393,47 +456,87 @@ class ExitIssuer:
         return CitingIssuer(self, stop_id)
 
     def _check_previous(
-        self, request: ExitRequest, positions: PositionsReading, *, now: datetime, connection: Connection
+        self,
+        request: ExitRequest,
+        positions: PositionsReading,
+        *,
+        symbol: str | None,
+        now: datetime,
+        connection: Connection,
     ) -> None:
         """Refuse une fermeture tant qu'une de celles déjà signées pour cette position peut encore agir, ou que son
         issue est inconnue. Une seule règle, celle du suivi des sorties (``next_step``) : aucune copie ici. La suite
         entière règle l'attente entre deux essais ; chaque fermeture est aussi jugée seule, car leur ordre vient d'une
-        date signée."""
+        date signée. Une fermeture abîmée qui vise peut-être cette position se juge seule aussi : elle n'allonge pas
+        l'attente d'une autre."""
         ticket = request.position_ticket
         if request.action not in _CLOSES or ticket is None:
             return
         held = next((numbers for numbers in positions.numbers if numbers.ticket == ticket), None)
         if held is None:
             raise ExitRefusedError(ExitRefusal.TARGET_GONE)
-        signed = self._signed_closes(request.account_ref, held, positions.numbers, connection=connection)
-        seen = self._outcomes(signed, connection=connection)
+        found = self._signed_closes(request.account_ref, held, positions.numbers, connection=connection)
+        signed, unsure = found.closes, self._may_aim_at(found, symbol)
+        seen = self._outcomes((*signed, *unsure), connection=connection)
         if any(positions.at <= outcome.at <= now for outcome in seen.values()):  # un instant futur : ``next_step``
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
         issued = tuple(IssuedExit(command_id=c.command_id, expires_at=c.expires_at) for c in signed)
-        for commands in (issued, *((one,) for one in issued[:-1])):
+        alone = (*issued[:-1], *(IssuedExit(command_id=c.command_id, expires_at=c.expires_at) for c in unsure))
+        for commands in (issued, *((one,) for one in alone)):
             duty = ExitDuty(
                 account_ref=request.account_ref, position_ticket=ticket, reason=request.reason, commands=commands
             )
             if next_step(duty, positions=positions, read=seen.get, now=now).step is not ExitStep.ISSUE:
                 raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED)
 
+    def _may_aim_at(self, found: _Signed, symbol: str | None) -> tuple[DamagedClose, ...]:
+        """Les fermetures abîmées qui visent peut-être cette position."""
+        return tuple(one for one in found.damaged if not self._elsewhere(one, found.sought, symbol))
+
+    def _elsewhere(self, one: DamagedClose, sought: frozenset[int], symbol: str | None) -> bool:
+        """Le carnet dit pour quelle position elle a été notée ; il ne dit pas ce qu'elle est devenue. S'il ne la
+        connaît pas : une fermeture ne peut rien sur un autre symbole."""
+        noted = (
+            self._book.aimed_at(one.account_ref, one.command_id)
+            if isinstance(self._book, KnowingNoter)
+            else frozenset[int]()
+        )
+        return noted.isdisjoint(sought) if noted else one.symbol != symbol
+
+    def _tell_damaged(self, account_ref: str, damaged: dict[UUID, DamagedClose]) -> None:
+        """``damaged`` : toutes celles du compte, avec celles que la lecture faite ne pouvait pas rendre
+        (``_out_of_sight``). L'alerte finit seulement quand il n'en reste aucune."""
+        for one in sorted(damaged.keys() - self._damaged.keys()):
+            _log.critical("management_command_record_damaged", account_ref=account_ref, command_id=str(one))
+        if self._damaged and not damaged:
+            _log.warning("management_command_record_restored", account_ref=account_ref)
+        self._damaged = damaged
+
+    def _out_of_sight(self) -> dict[UUID, DamagedClose]:
+        """Celles qu'une demande de fermeture ne rend que pour leur propre position. Leur absence n'y prouve donc rien :
+        elles ne finissent qu'à la relecture du compte entier (``look``), et retiennent jusque-là comme les autres."""
+        return {key: one for key, one in self._damaged.items() if one.only_from_its_position}
+
     def _signed_closes(
         self, account_ref: str, held: PositionNumbers, read: frozenset[PositionNumbers], *, connection: Connection
-    ) -> tuple[ManagementCommand, ...]:
+    ) -> _Signed:
         """Les fermetures signées pour cette position sous tous ses numéros, dans l'ordre de leur date signée. Le verrou
         de l'identifiant se prend le premier : deux demandes sous deux tickets s'attendent.
 
         Pour l'identifiant, la base rend aussi les fermetures signées sous les autres tickets connus : elles comptent
         toutes, même si la position lue ne montre aucun changement. Pour un autre numéro, seules comptent celles signées
         sous lui : il est peut-être l'identifiant d'une autre position, dont les fermetures ne retiennent rien ici."""
-        found, sought = dict[UUID, ManagementCommand](), set[int]()
+        found, damaged, sought = dict[UUID, ManagementCommand](), dict[UUID, DamagedClose](), set[int]()
 
         def seek(numbers: frozenset[int]) -> None:
             for number in sorted(numbers - sought):
                 sought.add(number)
-                closes = self._store.position_closes(account_ref, number, connection=connection)
                 whole = number == held.identifier
-                found.update({c.command_id: c for c in closes if whole or c.position_ticket == number})
+                for close in self._store.position_closes(account_ref, number, connection=connection):
+                    if isinstance(close, DamagedClose):
+                        damaged[close.command_id] = close
+                    elif whole or close.position_ticket == number:
+                        found[close.command_id] = close
 
         seek(frozenset({held.identifier}))
         if held.renumbered:
@@ -443,7 +546,10 @@ class ExitIssuer:
             seek(known.numbers)
         if isinstance(self._book, DoubtingNoter):
             seek(self._book.may_be(account_ref, held, read))
-        return tuple(sorted(found.values(), key=lambda command: (command.created_at, command.command_id)))
+        every = self._out_of_sight() | damaged
+        self._tell_damaged(account_ref, every)
+        closes = tuple(sorted(found.values(), key=lambda command: (command.created_at, command.command_id)))
+        return _Signed(closes=closes, damaged=tuple(every.values()), sought=frozenset(sought))
 
     def _tell_shared(self, account_ref: str, held: PositionNumbers) -> None:
         """La base connaît ce ticket pour une autre position : impossible chez MetaTrader 5, donc à regarder. La sortie
@@ -455,7 +561,9 @@ class ExitIssuer:
             "management_command_ticket_of_another_position", account_ref=account_ref, position_ticket=held.ticket
         )
 
-    def _outcomes(self, signed: Sequence[ManagementCommand], *, connection: Connection) -> dict[UUID, CommandReading]:
+    def _outcomes(
+        self, signed: Sequence[ManagementCommand | DamagedClose], *, connection: Connection
+    ) -> dict[UUID, CommandReading]:
         """L'état de chaque fermeture déjà signée. **Une seule lecture, sur la connexion qui signe**, si le journal le
         sait : lues une par une ailleurs, elles laissaient cette transaction sans instruction un temps qui grandit à
         chaque échec, et la base coupe la signature au bout de ``LONGEST_IDLE``."""
@@ -473,7 +581,7 @@ class ExitIssuer:
         return {command.command_id: self._outcome(command, together) for command in signed}
 
     @staticmethod
-    def _outcome(command: ManagementCommand, read: ReadCommand) -> CommandReading:
+    def _outcome(command: ManagementCommand | DamagedClose, read: ReadCommand) -> CommandReading:
         """État d'une fermeture déjà écrite en base. Elle en a toujours un : absent ou illisible, il refuse. Jamais
         remise, elle refuse aussi, même échue : une horloge reculée la laisserait partir. Seul ``EXPIRED``, écrit au
         journal et définitif, prouve le contraire."""
@@ -484,7 +592,7 @@ class ExitIssuer:
                 "management_command_previous_unreadable",
                 command_id=str(command.command_id),
                 account_ref=command.account_ref,
-                position_ticket=command.position_ticket,
+                position_ticket=command.position_ticket if isinstance(command, ManagementCommand) else None,
                 error_type=type(error).__name__,
             )
             raise ExitRefusedError(ExitRefusal.PREVIOUS_UNSETTLED) from error

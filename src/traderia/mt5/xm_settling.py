@@ -26,6 +26,9 @@ parti. Cinq choses changent sur XM :
   places, à chaque passage. L'entrée que le quota retient depuis une minute passe alors devant elles, une seule par
   passage, et jamais à deux passages de suite : à elle seule, elle peut user toute l'attente permise. Si le quota lui
   manque quand même, elle attend de nouveau une minute : elle a pu user une lecture pour rien.
+- **Une fermeture dont le texte signé ne se lit plus** (``WithoutText``). Si ce programme la cherchait déjà quand le
+  texte s'est abîmé, sa question est encore au registre, volume compris : rien ne change. Sinon, son issue se cherche
+  avec ce que la base et le courtier disent encore (``lost_closes``). Une entrée dans ce cas reste sans issue.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Final
+from typing import Final, Protocol
 from uuid import UUID
 
 from traderia.control.proof_schedule import ProofSchedule
@@ -63,7 +66,7 @@ _MARKET: Final = {Side.BUY: BrokerOrderType.BUY, Side.SELL: BrokerOrderType.SELL
 _MAY_STILL_COME: Final = frozenset({ReconcileStatus.INCOMPLETE, ReconcileStatus.NO_TRACE})
 
 OFFSET_MARGIN: Final = timedelta(hours=1)  # changement d'heure entre l'envoi et la relecture ; réponse tardive
-_NOT_READ: Final = "NOT_READ"
+NOT_READ: Final = "NOT_READ"
 FARTHEST_WEST: Final = timedelta(hours=-12)
 FARTHEST_EAST: Final = timedelta(hours=14)
 HELD_TOO_LONG: Final = timedelta(minutes=1)  # une entrée due que le quota retient depuis ce temps passe devant
@@ -126,13 +129,32 @@ class XmQueries:
 
     def _window(self, command: Command) -> tuple[int, int]:
         """À l'heure du serveur, en secondes : [début, fin)."""
-        begin = command.created_at - self._skew
-        end = command.expires_at + self._skew
-        offset = self._server_offset()
-        if offset is None:
-            return _seconds(begin + FARTHEST_WEST), _seconds(end + FARTHEST_EAST) + 1
-        shift = timedelta(seconds=offset)
-        return _seconds(begin + shift - OFFSET_MARGIN), _seconds(end + shift + OFFSET_MARGIN) + 1
+        return server_window(command.created_at - self._skew, command.expires_at + self._skew, self._server_offset())
+
+
+def server_window(begin: datetime, end: datetime, offset: int | None) -> tuple[int, int]:
+    """[début, fin) à l'heure du serveur, en secondes. ``offset`` : son avance sur l'UTC. ``None``, elle est en doute :
+    la période couvre alors tous les écarts possibles."""
+    if offset is None:
+        return _seconds(begin + FARTHEST_WEST), _seconds(end + FARTHEST_EAST) + 1
+    shift = timedelta(seconds=offset)
+    return _seconds(begin + shift - OFFSET_MARGIN), _seconds(end + shift + OFFSET_MARGIN) + 1
+
+
+class LostSearch(Protocol):
+    """``lost_closes.LostCloses``."""
+
+    def due(self, command_id: UUID) -> bool: ...
+
+    def search(self, broker: TradeHistoryReader, command_id: UUID) -> ReconcileResult | None: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WithoutText:
+    """Pour une fermeture dont le texte signé ne se lit plus. ``settle`` : ``Dispatcher.settle_without_text``."""
+
+    lost: LostSearch
+    settle: Callable[[UUID, ReconcileResult, bool], CommandStatus]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -165,6 +187,7 @@ class XmOutcomes:
     outstanding: OutstandingBook
     schedule: ProofSchedule
     clock: Clock
+    without_text: WithoutText | None = None  # absent : l'issue d'une fermeture abîmée reste inconnue
     _told: set[UUID] = field(default_factory=set, init=False, repr=False)  # déjà dites : aucune question ne les règle
     _asked: dict[UUID, None] = field(default_factory=dict, init=False, repr=False)  # la plus récente à la fin
     _held: dict[UUID, datetime] = field(default_factory=dict, init=False, repr=False)  # retenues par le quota, depuis
@@ -203,7 +226,7 @@ class XmOutcomes:
             settled=not waiting,
             unread=unread,
             failures=tuple(error for error in errors.values() if not isinstance(error, QuotaBusyError)),
-            unproven=tuple(sorted(kinds.get(key, _NOT_READ) for key in waiting)),
+            unproven=tuple(sorted(kinds.get(key, NOT_READ) for key in waiting)),
         )
 
     def _held_too_long(self, waiting: Iterable[UUID]) -> UUID | None:
@@ -239,11 +262,14 @@ class XmOutcomes:
         return list(self._asked).index(command_id) if command_id in self._asked else -1
 
     def _ask(self, command_id: UUID, query: ReconcileQuery) -> ReconcileResult:
+        return self._in_turn(command_id, partial(reconcile, self.broker, query))
+
+    def _in_turn[T](self, command_id: UUID, read: Callable[[], T]) -> T:
         """Une lecture en échec prend son tour aussi : elle a pu user le quota, et recommencerait à chaque passage. Un
         quota occupé garde son rang."""
         held = False
         try:
-            return reconcile(self.broker, query)
+            return read()
         except QuotaBusyError:
             held, now = True, self.clock.now()
             self._held[command_id] = now if command_id in self._ahead else self._held.get(command_id, now)
@@ -274,8 +300,7 @@ class XmOutcomes:
     def _one(self, command_id: UUID, command: Command | None) -> bool:
         known = next((entry for entry in self.outstanding.entries() if entry.command_id == command_id), None)
         if command is None:
-            self._tell_once(command_id, read=False)
-            return False
+            return self._without_text(command_id, known)
         query = self.query(command) if known is None else known.query
         if query is None:
             self._tell_once(command_id, read=True)
@@ -288,6 +313,23 @@ class XmOutcomes:
         elif known is not None and _same(known, result):
             return False
         return self.outstanding.record(command_id, result)
+
+    def _without_text(self, command_id: UUID, known: Outstanding | None) -> bool:
+        """Le texte signé ne se lit plus, ou la commande manque à la base. ``known`` : la question que ce programme
+        posait déjà, tirée du texte quand il se lisait encore."""
+        found = None if self.without_text is None else self._sought(command_id, known, self.without_text.lost)
+        if self.without_text is None or found is None or settled_status(found) is CommandStatus.UNKNOWN:
+            self._tell_once(command_id, read=False)
+            return False
+        self.without_text.settle(command_id, found, known is None)
+        return known is None or self.outstanding.record(command_id, found)
+
+    def _sought(self, command_id: UUID, known: Outstanding | None, lost: LostSearch) -> ReconcileResult | None:
+        if known is None:
+            due = lost.due(command_id)
+            return self._in_turn(command_id, partial(lost.search, self.broker, command_id)) if due else None
+        ours = known.query.order_type is None and known.stop_move_of is None  # une fermeture, jamais une entrée
+        return self._ask(command_id, known.query) if ours else None
 
     def _already_written(self, entry: Outstanding) -> bool:
         """Le journal ne garde plus cette commande sans issue. Rien ne s'écrit ici, sauf la sortie du registre."""
@@ -317,7 +359,7 @@ class XmOutcomes:
 
 def _kind(command: Command | None) -> str:
     if command is None:
-        return _NOT_READ
+        return NOT_READ
     return "ENTRY" if isinstance(command, OrderCommand) else command.action.value
 
 
@@ -334,4 +376,15 @@ def _facts(result: ReconcileResult) -> tuple[ReconcileStatus, tuple[str, ...], f
     return result.status, result.reasons, frozenset(candidate.order_ticket for candidate in result.candidates)
 
 
-__all__ = ["FARTHEST_EAST", "FARTHEST_WEST", "OFFSET_MARGIN", "OutcomesRead", "XmOutcomes", "XmQueries"]
+__all__ = [
+    "FARTHEST_EAST",
+    "FARTHEST_WEST",
+    "NOT_READ",
+    "OFFSET_MARGIN",
+    "LostSearch",
+    "OutcomesRead",
+    "WithoutText",
+    "XmOutcomes",
+    "XmQueries",
+    "server_window",
+]

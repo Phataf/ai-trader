@@ -63,6 +63,7 @@ from traderia.core.ports import (
     BrokerTradeResult,
     TradeRetcode,
 )
+from traderia.mt5.exit_reads import READS_OF_A_CLOSE, NothingCounted
 from traderia.mt5.fake_broker import FakeBroker, ForceRetcode
 from traderia.mt5.guardian_bridge import GuardianFileError, GuardianFiles, HeartbeatWriter
 from traderia.mt5.guardian_locks import GuardianLocks
@@ -82,7 +83,7 @@ from traderia.runtime.xm_steps import XmAccountSteps
 from traderia.runtime.xm_watched_account import WatchedAccount
 from traderia.storage.audit import AuditLog
 from traderia.storage.db.command_journal import CommandState
-from traderia.storage.db.records import RecordError
+from traderia.storage.db.records import DamagedClose, RecordError
 from traderia.storage.db.signed_entries import SignedEntryRecord
 from traderia.storage.db.streams import ChainBusyError
 
@@ -275,10 +276,19 @@ class NoIntent:
 
 
 class Place:
-    """Le limiteur de débit du terminal : ``wait`` est l'attente qu'il annonce à une demande."""
+    """Le limiteur de débit du terminal : ``wait`` est l'attente qu'il annonce à une demande. Ses lectures ne sont pas
+    comptées ici : ``test_xm_exit_reserve_fake_broker.py`` les compte."""
+
+    journal_unread = False
 
     def __init__(self) -> None:
         self.wait = 0.0
+
+    def minute_places(self, category: RequestCategory, *, for_exit: bool = False) -> int:
+        return READS_OF_A_CLOSE
+
+    def least_seconds(self, category: RequestCategory, requests: int, *, for_exit: bool = False) -> float:
+        return 0.0
 
     def wait_seconds(self, category: RequestCategory, symbol: str | None = None, *, for_exit: bool = False) -> float:
         return self.wait
@@ -317,7 +327,13 @@ class Service:
             "kill_switch": world.kill_switch,
             "alerts": self,
             "rules": self._rules(guardian_qualified),
-            "world": Hours(clock=world.clock, monotonic=self.monotonic, limiter=self.place, patience=self.patience),
+            "world": Hours(
+                clock=world.clock,
+                monotonic=self.monotonic,
+                limiter=self.place,
+                patience=self.patience,
+                exit_reads=NothingCounted(),
+            ),
             "awaited": self.awaited(),
         }
         self.made = assemble(base, **(parts | over))
@@ -361,7 +377,17 @@ class Service:
             issuer=issuer,
             outstanding=OutstandingBook(AuditTrail()),
             stop_copy=self.copies,
+            damaged_closes=self._damaged_closes,
+            lost_closes=self._lost_closes,
         )
+
+    def _damaged_closes(self, account_ref: str) -> tuple[DamagedClose, ...]:
+        of_the_session(account_ref)
+        self.world.ask()
+        return ()
+
+    def _lost_closes(self, command_id: UUID) -> None:
+        self.world.ask()
 
     def _signed(self, account_ref: str) -> tuple[SignedEntryRecord, ...]:
         self.world.ask()

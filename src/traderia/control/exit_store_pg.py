@@ -4,8 +4,11 @@
   (``tia.exit_journal_head``), dans la transaction d'insertion : 1, 2, 3… sans trou ni doublon, dans l'ordre où les
   ajouts deviennent lisibles. Une transaction annulée rend la tête : aucun trou.
 - **Intégralité** : une relecture est une seule transaction en lecture répétable, en lecture seule ; elle lit la tête
-  et les lignes, et refuse (``ExitStoreError``) une queue tronquée, un trou, un doublon ou un événement illisible.
-- **Identité** : chaque ligne porte le compte en colonne, et l'événement le porte aussi ; une discordance est refusée.
+  et les lignes, et refuse (``ExitStoreError``) une queue tronquée, un trou, un doublon ou un événement illisible. Si
+  l'événement illisible est d'un compte certain, ``read_after`` le rend comme ``UnreadLine`` : le carnet d'un autre
+  compte s'en passe, celui du compte refuse. ``events`` le refuse toujours.
+- **Identité** : chaque ligne porte le compte en colonne, et l'événement le porte aussi ; une discordance est refusée,
+  comme un corps qui ne nomme pas son compte.
 - **Idempotence** : un ajout est reconnu par son ``event_id`` (unique en base). Réécrire le même événement rend son
   numéro sans rien ajouter ; le même identifiant avec un autre contenu est refusé.
 - **Droits** : ``tia_control`` écrit par la fonction seule ; ``tia_exec`` et ``tia_control`` lisent ; personne ne
@@ -44,6 +47,7 @@ from traderia.control.exit_book import (
     ExitOpened,
     ExitStoreError,
     ReasonAdded,
+    UnreadLine,
 )
 from traderia.core.contracts.enums import ManagementReason
 
@@ -92,7 +96,7 @@ class PgExitDutyStore:
             raise ExitStoreError("écriture du journal des sorties impossible") from error
         return int(number)
 
-    def read_after(self, after: int) -> tuple[tuple[int, ExitEvent], ...]:
+    def read_after(self, after: int) -> tuple[tuple[int, ExitEvent | UnreadLine], ...]:
         try:
             with self._engine.connect() as connection, connection.begin():
                 connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
@@ -104,7 +108,12 @@ class PgExitDutyStore:
         return _complete(int(head), after, rows)
 
     def events(self) -> tuple[ExitEvent, ...]:
-        return tuple(event for _, event in self.read_after(0))
+        read: list[ExitEvent] = []
+        for _, event in self.read_after(0):
+            if isinstance(event, UnreadLine):
+                raise ExitStoreError("événement du journal des sorties illisible")
+            read.append(event)
+        return tuple(read)
 
     def _limits(self, connection: Any) -> None:
         connection.execute(text(f"SET LOCAL lock_timeout = {self._lock_ms}"))
@@ -118,22 +127,38 @@ def _milliseconds(delay: timedelta) -> int:
     return value
 
 
-def _complete(head: int, after: int, rows: Sequence[Any]) -> tuple[tuple[int, ExitEvent], ...]:
-    """Vérifie que les lignes lues après ``after`` sont exactement ``after + 1 .. head``, chacune lisible et du même
-    compte que son événement."""
+def _complete(head: int, after: int, rows: Sequence[Any]) -> tuple[tuple[int, ExitEvent | UnreadLine], ...]:
+    """Vérifie que les lignes lues après ``after`` sont exactement ``after + 1 .. head``, chacune du même compte que son
+    événement."""
     if after < 0:
         raise ExitStoreError("numéro de relecture négatif")
     expected = list(range(after + 1, head + 1))
     numbers = [int(row.seq) for row in rows]
     if numbers != expected:
         raise ExitStoreError("journal des sorties entamé : queue tronquée, trou ou doublon")
-    read: list[tuple[int, ExitEvent]] = []
-    for row in rows:
+    return tuple((int(row.seq), _line(row)) for row in rows)
+
+
+def _line(row: Any) -> ExitEvent | UnreadLine:
+    event: ExitEvent | UnreadLine
+    try:
         event = decode(str(row.kind), row.body, event_id=row.event_id)
-        if event.account_ref != row.account_ref:
-            raise ExitStoreError("compte d'une ligne différent de celui de son événement")
-        read.append((int(row.seq), event))
-    return tuple(read)
+    except ExitStoreError as error:
+        account_ref = _account(row.body)
+        if account_ref is None:
+            raise ExitStoreError("événement illisible, d'un compte incertain") from error
+        event = UnreadLine(account_ref=account_ref)
+    if event.account_ref != row.account_ref:
+        raise ExitStoreError("compte d'une ligne différent de celui de son événement")
+    return event
+
+
+def _account(body: Any) -> str | None:
+    """Le compte que nomme un corps illisible par ailleurs."""
+    try:
+        return _text((body if isinstance(body, dict) else json.loads(body))["account_ref"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def encode(event: ExitEvent) -> tuple[str, str]:

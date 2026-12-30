@@ -15,7 +15,8 @@ Sans réponse du courtier, la fermeture attend pour l'une de ces causes :
 
 - **pas de prix** (``NO_PRICE``) : aucun prix du symbole, ou heure refusée et prix immobile. L'ordre ne peut pas
   s'écrire ;
-- **quota occupé** (``QUOTA_BUSY``), qui ne se voit que dans un bloc ``QuotaPatience.brief`` ;
+- **quota occupé** (``QUOTA_BUSY``), qui ne se voit que dans un bloc ``QuotaPatience.brief`` : pendant la préparation,
+  ou pendant la vérification du compte (``verifying``) ;
 - **base** (``BASE_SLOW``, ``BASE_DOWN``) : le quota partagé n'a pas pu s'y écrire ;
 - **courtier** (``BROKER_DOWN``) : une lecture a échoué, ou la liaison est tombée ;
 - **tout le reste** (``OTHER``).
@@ -39,6 +40,7 @@ from traderia.core.contracts.enums import CommandStatus
 from traderia.core.ports import BrokerDisconnectedError, BrokerError, BrokerTradeResult, TradeRetcode
 from traderia.mt5.dispatch import Call, Command
 from traderia.mt5.prepare import PreparationRefusedError
+from traderia.mt5.quota_patience import QuotaBusyError
 from traderia.observability.logging import get_logger
 
 from .exit_sending import broker_cause
@@ -56,6 +58,19 @@ class BrokerAnswers:
     def __init__(self, prepare: Callable[[Command], Call]) -> None:
         self._prepare = prepare
         self._last: tuple[UUID, WaitCause | None] | None = None  # sans cause : le courtier a répondu autre chose
+
+    def verifying(self, verify: Callable[[Command], tuple[str, ...]]) -> Callable[[Command], tuple[str, ...]]:
+        """La vérification donnée au répartiteur. Un quota occupé n'y est pas une panne de notre côté ; toute autre
+        erreur garde sa cause d'avant."""
+
+        def verified(command: Command) -> tuple[str, ...]:
+            try:
+                return verify(command)
+            except QuotaBusyError:
+                self._last = command.command_id, WaitCause.QUOTA_BUSY
+                raise
+
+        return verified
 
     def prepare(self, command: Command) -> Call:
         try:

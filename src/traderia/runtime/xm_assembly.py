@@ -9,10 +9,13 @@ Le compte n'est jamais lu ni servi par un autre objet que ``XmGround`` : le faux
 - **Une seule horloge sans recul**, un seul ``QuotaPatience``, un seul ``OpeningWait`` et un seul jeu de contrôles
   d'entrée, donnés à toutes les pièces.
 - **Deux blocs ``brief`` ne s'emboîtent pas** : un bloc entoure la lecture d'un prix (``GuardedPrices``), d'autres la
-  photographie, l'origine d'une position, la liste des ordres, les numéros manquants et la relecture des réponses. Ils
-  se suivent. Un bloc oublié ferait dormir la boucle, donc les fermetures, jusqu'à une minute. Deux blocs contiennent
-  la lecture d'un prix : la préparation d'un envoi (``SendQuota.within``) et les faits d'une entrée
-  (``_facts_block``). Le prix s'y lit donc sans le sien (``_price_block``).
+  photographie, l'origine d'une position, la liste des ordres, chaque lecture d'une fermeture avant sa signature, les
+  numéros manquants et la relecture des réponses. Ils se suivent. Un bloc oublié ferait dormir la boucle, donc les
+  fermetures, jusqu'à une minute. ``SendQuota.within`` en ouvre un autour de la vérification du compte, et un autre
+  autour de toute la préparation d'un envoi. Ce dernier et celui des faits d'une entrée (``_facts_block``)
+  contiennent la lecture d'un prix : il s'y lit donc sans le sien (``_price_block``).
+- **Deux blocs de la réserve des lectures non plus** (ADR 0024) : celui d'une sortie due se ferme à la signature, celui
+  de la commande signée s'ouvre à l'envoi, et celui des faits d'une entrée ne s'ouvre dans aucun des deux.
 - **Le courtier donné au répartiteur est nu** ; les lectures de l'émetteur des sorties passent par
   ``XmFailures.watched``. Une liaison perdue interrompt alors le passage au lieu de compter comme un refus.
 """
@@ -34,15 +37,18 @@ from traderia.control.exit_issuance import CitingIssuer, ExitIssuer
 from traderia.control.exits import CommandReading, ReadCommand
 from traderia.control.keys import HmacKeyRing
 from traderia.control.kill_switch import KillSwitch
+from traderia.control.position_identity import PositionNumbers
 from traderia.control.position_origin import SignedEntry
 from traderia.control.proof_schedule import ProofSchedule
 from traderia.control.risk.rules import RiskSettings, weekend_close_due
 from traderia.control.risk.worst_price import check_entry_order_type
 from traderia.control_service.base_outage import BaseOutage
+from traderia.control_service.damaged_closes import DamagedCloses
 from traderia.control_service.emergency_exits import EmergencyExits
 from traderia.control_service.exit_alerts import ExitAlerts
 from traderia.control_service.exit_recovery import ExitRecovery, RecoveryPhase
 from traderia.control_service.mandate_exits import MandateExits
+from traderia.control_service.position_ceiling import PositionCeiling
 from traderia.control_service.stop_exits import StopExits
 from traderia.control_service.unproven_outcomes import NUMBERLESS_HELD, NUMBERLESS_OVER, UnprovenOutcomes
 from traderia.control_service.xm_loop import XmAccountLoop, XmLoopSettings, XmState
@@ -62,7 +68,9 @@ from traderia.mt5.account_reads import AccountReads
 from traderia.mt5.command_checks import CommandVerifier
 from traderia.mt5.dispatch import Command, Dispatcher
 from traderia.mt5.entry_start import EntryStart
+from traderia.mt5.exit_reads import READS_LEFT_AT_SIGNING, ExitReads, Places, seconds_before_preparing
 from traderia.mt5.gateway import AccountGateway, AccountJournal
+from traderia.mt5.lost_closes import LostCloses, LostText
 from traderia.mt5.missing_numbers import MissingNumbers, NumberStore
 from traderia.mt5.modifications import Modifications
 from traderia.mt5.outcome_reports import EntryJournal, OutcomeReports
@@ -72,20 +80,23 @@ from traderia.mt5.quota_patience import QuotaPatience
 from traderia.mt5.reconcile import OutstandingBook
 from traderia.mt5.timestamps import TimestampNormalizer
 from traderia.mt5.undated_prices import PriceReader, PriceSource, ReadPrice
-from traderia.mt5.xm_settling import XmOutcomes, XmQueries
+from traderia.mt5.xm_settling import WithoutText, XmOutcomes, XmQueries
 from traderia.storage.db.budget import LeaseError
 from traderia.storage.db.command_journal import CommandJournalError, nothing_was_written
+from traderia.storage.db.records import DamagedClose, RecordIntegrityError
 from traderia.storage.db.signed_entries import SignedEntryRecord
 
 from .command_journal import CommandOutcomeReader
 from .control_facts import LastSignedMandates
 from .exit_sending import BookNoter, SignedExitSender
+from .exit_turns import DueReads, ExitTurns
 from .held_positions import HeldPositions
 from .opening_wait import OpeningWait
 from .simulated_stores import CommandBase
 from .spaced_origins import SpacedOrigins
 from .xm_checks import EntryCheck, EntryChecks
 from .xm_connection import DevelopmentSession, XmConnection
+from .xm_damaged import DamageWatch
 from .xm_entries import EntryRecords
 from .xm_exits import GATEWAY_READ, ExitParts, OrderCancelling, XmExits
 from .xm_failures import XmFailures
@@ -98,7 +109,7 @@ from .xm_reading import AccountReader
 from .xm_scope import XmGround
 from .xm_sending import BrokerAnswers, XmSend
 from .xm_snapshots import SnapshotStore, XmSnapshots
-from .xm_steps import Intents, Lease, XmAccountSteps, XmStepParts
+from .xm_steps import Intents, Lease, Outcomes, XmAccountSteps, XmStepParts
 from .xm_watched_account import WatchedAccount
 
 _CLOSES: Final = frozenset({ManagementAction.CLOSE, ManagementAction.PARTIAL_CLOSE})
@@ -143,7 +154,9 @@ class ServiceJournal(AccountJournal, EntryJournal, NumberStore, Protocol):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ControlSide:
     """Ce que ``tia_control`` lit et écrit. ``issuer`` : ``ExitIssuer`` avec tout sauf le carnet et la lecture des
-    issues, que l'assemblage lui donne."""
+    issues, que l'assemblage lui donne. ``damaged_closes`` et ``lost_closes`` : les fermetures abîmées du compte, et ce
+    que la base dit encore de l'une d'elles. Sans elles, une fermeture abîmée ne se trouverait qu'en fermant une
+    position, et son issue resterait inconnue : aucune des deux n'est facultative."""
 
     exits: ExitDutyStore
     mandates: LastSignedMandates
@@ -154,6 +167,8 @@ class ControlSide:
     issuer: Callable[[BookNoter, ReadCommand], ExitIssuer]
     outstanding: OutstandingBook
     stop_copy: StopCopy
+    damaged_closes: Callable[[str], tuple[DamagedClose, ...]]
+    lost_closes: Callable[[UUID], LostText | None]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -181,12 +196,17 @@ class XmRules:
     close_by_ticket_proven: bool
 
 
+class ReadingLimiter(Limiter, Places, Protocol):
+    """``RateLimiter`` : l'attente d'un envoi, et les places de lecture de la minute."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class World:
     clock: Clock
     monotonic: Callable[[], float]
-    limiter: Limiter  # le limiteur de débit du terminal
+    limiter: ReadingLimiter  # le limiteur de débit du terminal
     patience: QuotaPatience  # celle que ce limiteur emploie : une autre ne limiterait rien
+    exit_reads: ExitReads  # la réserve des lectures de ce limiteur (ADR 0024) ; courtier factice : ``NothingCounted``
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -295,10 +315,17 @@ class _WatchingSteps(XmAccountSteps):
     type du premier ne se dit pas."""
 
     def __init__(
-        self, parts: XmStepParts, *, account_ref: str, account: WatchedAccount, alerts: Callable[[], object]
+        self,
+        parts: XmStepParts,
+        *,
+        account_ref: str,
+        account: WatchedAccount,
+        damaged: DamagedCloses,
+        alerts: Callable[[], object],
     ) -> None:
         super().__init__(parts, account_ref=account_ref)
         self._account = account
+        self._damaged = damaged
         self._alerts = alerts
 
     def watch_exits(self, *, decided: bool) -> None:
@@ -306,9 +333,12 @@ class _WatchingSteps(XmAccountSteps):
             super().watch_exits(decided=decided)
         finally:
             try:
-                self._alerts()  # ne lit ni le terminal ni le disque
+                self._damaged.remind()  # ne lit rien
             finally:
-                self._account.watch()  # la même réponse du terminal que la première : rien ne l'a interrogé depuis
+                try:
+                    self._alerts()  # ne lit ni le terminal ni le disque
+                finally:
+                    self._account.watch()  # la même réponse du terminal que la première : rien ne l'a interrogé depuis
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -350,8 +380,20 @@ class _Assembly:
         awaited.normalizer.require_source(self.reads)  # ``HeldPositions`` convertit sans connaître la source
         self.clock, self.monotonic = world.clock, world.monotonic
         self.brief: Callable[[], AbstractContextManager[None]] = world.patience.brief
+        self.limiter = world.limiter
         self.quota = SendQuota(world.limiter, world.patience, monotonic=world.monotonic)
         self.price_inside = False  # un bloc bref est ouvert, et un prix s'y lit
+        self.exit_reads, self.turns = world.exit_reads, ExitTurns()
+        self.due_reads = DueReads(
+            world.exit_reads,
+            places=world.limiter,
+            send=self.quota.room,
+            turns=self.turns,
+            seen=self._numbers_seen,
+            untried=self._untried,
+        )
+        self.damaged: Callable[[], frozenset[UUID]] = frozenset  # celles que l'émetteur a trouvées abîmées en base
+        self.unsearched: Callable[[], tuple[str, ...]] = tuple  # un doute, tant qu'elles n'ont pas été cherchées
         self.failures = XmFailures(account_ref=self.ref, lease_taken=execution.lease.excluded)
         self.lease = LeaseInHand(
             execution.lease, account_ref=self.ref, failures=self.failures, monotonic=self.monotonic
@@ -397,6 +439,7 @@ class _Assembly:
         self.mandate = XmLastMandate(
             control.mandates, account_ref=self.ref, clock=self.clock, failures=self.failures, monotonic=self.monotonic
         )
+        self.ceiling = PositionCeiling(self.ref, ceiling=rules.risk.max_account_positions, monotonic=self.monotonic)
 
     # --- lectures
 
@@ -416,6 +459,17 @@ class _Assembly:
             return frozenset()
         held: tuple[BrokerPosition | BrokerOrder, ...] = (*reading.positions, *reading.orders)
         return frozenset(one.symbol for one in held)
+
+    def _numbers_seen(self) -> frozenset[PositionNumbers] | None:
+        reading = self.exits.reading
+        return None if reading is None else reading.numbers
+
+    def _room_to_sign(self) -> bool:
+        """La place de l'envoi, redemandée juste avant de signer."""
+        return self.quota.room(seconds_before_preparing(self.limiter, READS_LEFT_AT_SIGNING))
+
+    def _untried(self) -> int:
+        return self.exits.untried()
 
     def _spec(self, symbol: str) -> SymbolSpec:
         return self._translated(self.reads.symbol_info(symbol), self.clock.now())
@@ -508,11 +562,15 @@ class _Assembly:
         note = f"signature vérifiée, clé {self.keyring.active_key_id}"
         return Dispatcher(
             journal=gateway,
-            verify=CommandVerifier(
-                keyring=self.keyring,
-                expected=self.session.account,
-                account_info=self.reads.account_info,
-                terminal_info=self.reads.terminal_info,
+            verify=answers.verifying(
+                self.quota.within(
+                    CommandVerifier(
+                        keyring=self.keyring,
+                        expected=self.session.account,
+                        account_info=self.reads.account_info,
+                        terminal_info=self.reads.terminal_info,
+                    )
+                )
             ),
             prepare=answers.prepare,
             entry_doubts=gateway.entry_doubts,
@@ -522,6 +580,7 @@ class _Assembly:
             modifications=Modifications(
                 interval=self.rules.stop_move_interval, last_stop_move=self.execution.journal.last_stop_move
             ),
+            exit_reads=self.exit_reads.signed,
             sending_note=lambda command: note,
             outcomes=self._reports(gateway),
             starts=EntryStart(self.reads, gateway, lease=self.execution.lease.token),
@@ -535,6 +594,7 @@ class _Assembly:
     def _sender(self, send: XmSend) -> SignedExitSender:
         watched = self.failures.watched
         issuer = self.control.issuer(BookNoter(self.recovery), _WatchedOutcomes(self.outcomes_read, self.failures))
+        self.issuer, self.damaged = issuer, lambda: issuer.damaged
 
         def under_the_stop() -> CitingIssuer | None:
             stop_id = self.emergency.citable()
@@ -553,7 +613,8 @@ class _Assembly:
             under_the_stop=under_the_stop,
             lease_ready=self.lease.ready,
             brief=self.brief,
-            room=self.quota.room,
+            room=self._room_to_sign,
+            due_reads=self.due_reads,
         )
 
     def _exits(self, send: XmSend) -> XmExits:
@@ -604,6 +665,7 @@ class _Assembly:
                 ),
                 failures=self.failures,
                 link_proven=lambda: self.account.link_proven,
+                turns=self.turns,
             ),
             account_ref=self.ref,
             magic=rules.magic,
@@ -640,20 +702,58 @@ class _Assembly:
             clock_skew=timedelta(seconds=self.rules.preparation.clock_skew_seconds),
         )
 
+    def _command(self, command_id: UUID) -> Command | None:
+        """Un texte abîmé ne dit plus ce que la commande demandait : il vaut une commande absente de la base. L'issue
+        d'une fermeture se cherche alors autrement (``WithoutText``). C'est un doute qui dure, pas une panne : les
+        sorties des autres positions restent examinées. Une base qui ne répond pas, elle, remonte."""
+        try:
+            return self.control.command(command_id)
+        except (RecordIntegrityError, ValueError):  # ``ValueError`` : le contrat refuse ce texte
+            return None
+
     def _outcomes(self, dispatcher: Dispatcher, queries: XmQueries) -> XmOutcomes:
         journal = self.execution.journal
         return XmOutcomes(
             account_ref=self.ref,
             unsettled=journal.unsettled,
             status=journal.status,
-            command=self.control.command,
+            command=self._command,
             query=queries,
             settle=dispatcher.settle,
             broker=self.reads,
             outstanding=self.control.outstanding,
             schedule=ProofSchedule(self.monotonic),
             clock=self.clock,
+            without_text=self._without_text(dispatcher),
         )
+
+    def _without_text(self, dispatcher: Dispatcher) -> WithoutText:
+        lost = LostCloses(
+            self.ref,
+            magic=self.rules.magic,
+            told=self.control.lost_closes,
+            noted=BookNoter(self.recovery).aimed_at,
+            recorded=self.execution.recorded,
+            server_offset=self.awaited.server_offset,
+            clock=self.clock,
+            clock_skew=timedelta(seconds=self.rules.preparation.clock_skew_seconds),
+            monotonic=self.monotonic,
+        )
+        return WithoutText(lost=lost, settle=dispatcher.settle_without_text)
+
+    def _watching_damage(self, outcomes: XmOutcomes, alerts: DamagedCloses) -> Outcomes:
+        """Après la relecture des issues : une fermeture abîmée vient peut-être d'y trouver la sienne."""
+        watch = DamageWatch(
+            outcomes,
+            read=partial(self.control.damaged_closes, self.ref),
+            issuer=self.issuer,
+            positions=self._seen,
+            tell=alerts.positions_held,
+            failures=self.failures,
+            monotonic=self.monotonic,
+        )
+        self.unsearched = watch.doubts
+        return watch
 
     def _numbers(self, gateway: AccountGateway, queries: XmQueries) -> MissingNumbers:
         return MissingNumbers(
@@ -682,6 +782,8 @@ class _Assembly:
         theirs = dict(self.awaited.checks)
         if EntryCheck.GATE in theirs:  # absent, ``EntryChecks`` le dit et refuse
             theirs[EntryCheck.GATE] = partial(self._gate_doubts, theirs[EntryCheck.GATE])
+        if EntryCheck.MANDATE in theirs:
+            theirs[EntryCheck.MANDATE] = partial(self._mandate_doubts, theirs[EntryCheck.MANDATE])
         ours: dict[EntryCheck, Callable[[], tuple[str, ...]]] = {
             EntryCheck.ALERT_PATH: self.alerts.doubts,
             EntryCheck.PULSE: self._pulse_doubts,
@@ -689,14 +791,25 @@ class _Assembly:
         }
         return EntryChecks({**theirs, **ours}, account_ref=self.ref, failures=self.failures)
 
+    def _read_mandate(self) -> bool:
+        """Au démarrage, puis à chaque passage : un mandat relu se compare aussitôt au plafond du compte."""
+        read = self.mandate.read()
+        self.ceiling.judge(self.mandate.current())  # illisible, il n'y en a aucun : le plafond garde son dernier avis
+        return read
+
+    def _mandate_doubts(self, others: Callable[[], tuple[str, ...]]) -> tuple[str, ...]:
+        return (*self.ceiling.doubts(), *others())
+
     def _gate_doubts(self, guardian: Callable[[], tuple[str, ...]]) -> tuple[str, ...]:
-        """L'arrêt d'urgence, puis le gardien. Un arrêt inconnu vaut un arrêt posé, comme pour le répartiteur."""
+        """L'arrêt d'urgence, une fermeture signée abîmée en base, puis le gardien. Un arrêt inconnu vaut un arrêt posé,
+        comme pour le répartiteur."""
+        doubts = [*(["fermeture signée abîmée en base"] if self.damaged() else []), *self.unsearched()]
         state = self.kill_switch.state(self.ref)
         if state is None:
-            return ("arrêt d'urgence inconnu", *guardian())
-        if state.level is not KillSwitchLevel.NONE:
-            return (f"arrêt d'urgence : {state.level.value}", *guardian())
-        return guardian()
+            doubts.insert(0, "arrêt d'urgence inconnu")
+        elif state.level is not KillSwitchLevel.NONE:
+            doubts.insert(0, f"arrêt d'urgence : {state.level.value}")
+        return (*doubts, *guardian())
 
     def _intents(self, send: Callable[[Command], CommandStatus | None]) -> JudgedIntents:
         """Un seul objet pour les entrées, les fermetures et la durée d'une coupure. Deux réglages différents
@@ -759,6 +872,7 @@ class _Assembly:
             monotonic=self.monotonic,
         )
         queries = self._queries()
+        damaged = DamagedCloses(self.ref, damaged=self.damaged, monotonic=self.monotonic)
         steps = _WatchingSteps(
             XmStepParts(
                 lease=self.lease,
@@ -766,10 +880,10 @@ class _Assembly:
                 gateway=gateway,
                 sweep=lambda: journal.expire_overdue(self.ref, self.clock.now()),
                 book=self.recovery.rebuild,
-                mandate=self.mandate.read,
+                mandate=self._read_mandate,
                 exits=self.exits,
                 numbers=self._numbers(gateway, queries),
-                outcomes=self._outcomes(dispatcher, queries),
+                outcomes=self._watching_damage(self._outcomes(dispatcher, queries), damaged),
                 brief=self.brief,
                 register=awaited.register,
                 market=awaited.market(self.guarded),
@@ -787,6 +901,7 @@ class _Assembly:
             ),
             account_ref=self.ref,
             account=self.account,
+            damaged=damaged,
             alerts=self.alerts.doubts,
         )
         loop = XmAccountLoop(
@@ -836,6 +951,7 @@ __all__ = [
     "EntryWay",
     "ExecutionSide",
     "JudgedIntents",
+    "ReadingLimiter",
     "StopCopy",
     "World",
     "XmRules",
